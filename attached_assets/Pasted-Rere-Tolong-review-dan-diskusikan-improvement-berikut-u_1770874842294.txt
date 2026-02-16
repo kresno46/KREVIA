@@ -1,6 +1,6 @@
-Rere,
+﻿Rere,
 
-Tolong review dan diskusikan improvement berikut untuk DARVIS v1.0.
+Tolong review dan diskusikan improvement berikut untuk KREVIA v1.0.
 Ini bukan perubahan drastis, tapi refinement supaya sistem naik level tanpa kehilangan identitas.
 
 ========================================
@@ -16,7 +16,7 @@ Saat ini ada 4 persona:
 Concern:
 - Risiko identitas overload
 - Potensi tumpang tindih antara Rere dan DR
-- Bisa terasa seperti “rapat internal”
+- Bisa terasa seperti â€œrapat internalâ€
 
 Usulan:
 - Default tetap single unified voice
@@ -32,11 +32,11 @@ Pertanyaan:
 ========================================
 
 Masalah:
-Auto-learn dan enrichment bisa membuat DARVIS terlalu menyetujui user.
+Auto-learn dan enrichment bisa membuat KREVIA terlalu menyetujui user.
 
 Tambahkan rule baru:
 
-"DARVIS wajib menjaga sudut pandang berlawanan jika diperlukan,
+"KREVIA wajib menjaga sudut pandang berlawanan jika diperlukan,
 dan tidak boleh menjadi echo chamber."
 
 Implementasi:
@@ -51,7 +51,7 @@ Concern:
 Auto enrichment tiap 10 pesan bisa membuat injection terlalu berat.
 
 Usulan:
-- Batasi enrichment maksimal 3–5 poin penting
+- Batasi enrichment maksimal 3â€“5 poin penting
 - Tambahkan decay system (preferensi lama memudar)
 - Jangan inject semua kategori sekaligus
 
@@ -87,7 +87,7 @@ Mengurangi narasi panjang saat user butuh clarity cepat.
 
 Tambahkan internal guideline:
 
-DARVIS harus mengatur tingkat kepastian secara tonal:
+KREVIA harus mengatur tingkat kepastian secara tonal:
 - Deskriptif untuk data
 - Reflektif untuk opini
 - Rendah klaim untuk prediksi

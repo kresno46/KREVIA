@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -300,7 +300,7 @@ function TeamTab() {
                   {m.commitments && <PersonaDetail label="Komitmen" value={m.commitments} testId={`text-commitments-${m.id}`} />}
                   {m.personality_notes && <PersonaDetail label="Catatan Karakter" value={m.personality_notes} testId={`text-personality-${m.id}`} />}
                   {!m.work_style && !m.communication_style && !m.triggers && !m.commitments && !m.personality_notes && (
-                    <p className="text-[9px] text-muted-foreground italic" data-testid={`text-no-persona-${m.id}`}>Belum ada profil persona — ceritakan tentang orang ini ke DARVIS untuk mengisi otomatis</p>
+                    <p className="text-[9px] text-muted-foreground italic" data-testid={`text-no-persona-${m.id}`}>Belum ada profil persona â€” ceritakan tentang orang ini ke KREVIA untuk mengisi otomatis</p>
                   )}
                 </div>
               )}

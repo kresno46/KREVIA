@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+﻿import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ const TYPE_ICONS: Record<string, typeof Bell> = {
   overdue_alert: AlertTriangle,
   project_deadline: Clock,
   daily_briefing: Sparkles,
-  darvis_insight: Lightbulb,
+  krevia_insight: Lightbulb,
   contributor_alert: Users,
   project_update: FolderKanban,
 };
@@ -34,7 +34,7 @@ const TYPE_COLORS: Record<string, string> = {
   overdue_alert: "text-red-500",
   project_deadline: "text-amber-500",
   daily_briefing: "text-emerald-500",
-  darvis_insight: "text-purple-500",
+  krevia_insight: "text-purple-500",
   contributor_alert: "text-cyan-500",
   project_update: "text-indigo-500",
 };
@@ -112,13 +112,13 @@ function showBrowserNotification(title: string, body: string) {
       } else {
         new Notification(title, {
           body,
-          icon: "/darvis-logo.png",
-          badge: "/darvis-logo.png",
-          tag: "darvis-notif",
+          icon: "/krevia-logo.svg",
+          badge: "/krevia-logo.svg",
+          tag: "krevia-notif",
         } as NotificationOptions);
       }
     } catch {
-      new Notification(title, { body, icon: "/darvis-logo.png" });
+      new Notification(title, { body, icon: "/krevia-logo.svg" });
     }
   }
 }

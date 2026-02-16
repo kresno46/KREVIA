@@ -1,4 +1,4 @@
-import webpush from "web-push";
+﻿import webpush from "web-push";
 import { getAllPushSubscriptions, removePushSubscription } from "./db";
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || "";
@@ -6,7 +6,7 @@ const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "";
 
 if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
   webpush.setVapidDetails(
-    "mailto:darvis@example.com",
+    "mailto:krevia@example.com",
     VAPID_PUBLIC_KEY,
     VAPID_PRIVATE_KEY
   );
@@ -22,7 +22,7 @@ export async function sendPushToAll(title: string, body: string) {
   const subscriptions = await getAllPushSubscriptions();
   if (subscriptions.length === 0) return;
 
-  const payload = JSON.stringify({ title, body, icon: "/darvis-logo.png" });
+  const payload = JSON.stringify({ title, body, icon: "/krevia-logo.svg" });
 
   for (const sub of subscriptions) {
     try {

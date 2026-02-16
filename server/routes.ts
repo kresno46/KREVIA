@@ -1,4 +1,4 @@
-import type { Express } from "express";
+﻿import type { Express } from "express";
 import { type Server } from "http";
 import { chatRequestSchema, type ChatResponse, type HistoryResponse } from "@shared/schema";
 import OpenAI from "openai";
@@ -79,9 +79,29 @@ import {
   getAllRoomSummaries,
   moveMessagesToRoom,
   mergeRooms,
+  upsertWAContact,
+  saveWAInboundMessage,
+  createWAOutboundDraft,
+  createWAApprovalQueue,
+  getWAPendingApprovals,
+  getWAApprovalById,
+  setWAApprovalStatus,
+  markWAOutboundSent,
+  markWAOutboundFailed,
+  createWAAuditLog,
 } from "./db";
 import { getVapidPublicKey, sendPushToAll } from "./push";
 import { getWIBDateString, getWIBTimeString, getWIBDayName, parseWIBTimestamp } from "./proactive";
+import { generateBackgroundText, getMainChatModel } from "./llm";
+import {
+  generateWhatsAppDraftReply,
+  getWhatsAppConfig,
+  isWhatsAppConfigured,
+  parseInboundEvents,
+  sendWhatsAppText,
+  verifyWebhookSignature,
+  verifyWebhookToken,
+} from "./whatsapp";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -381,8 +401,8 @@ function detectRiskGuardIntent(message: string): boolean {
 function detectMultiPersonaIntent(message: string): boolean {
   const lower = message.toLowerCase();
   const patterns = [
-    /\b(menurut|pendapat|kata)\s+(broto|rara|rere|dr)\b/,
-    /\b(gimana|bagaimana)\s+(menurut|kata)\s+(broto|rara|rere|dr)\b/,
+    /\b(menurut|pendapat|kata)\s+(broto|rara|rere|kresno)\b/,
+    /\b(gimana|bagaimana)\s+(menurut|kata)\s+(broto|rara|rere|kresno)\b/,
     /\b(minta\s+pendapat|tanya)\s+(semua\s+persona|4\s+persona|empat\s+persona|semua\s+suara)\b/,
     /\b(dari\s+)?(4|empat)\s+(sudut\s+pandang|perspektif|suara|sisi)\b/,
     /\b(analisis|bedah|bahas)\s+dari\s+(semua|berbagai|masing.masing)\s+(sisi|sudut|perspektif)\b/,
@@ -481,7 +501,7 @@ function detectContextMode(message: string, tone: { emotional: boolean; analytic
     /\bmisi\s+(perusahaan|bisnis|organisasi|grup)\b/,
     /\brestrukturisasi\b/,
     /\btransformasi\s+(bisnis|organisasi|digital)\b/,
-    /\b[eé]kspansi\b/,
+    /\b[eÃ©]kspansi\b/,
     /\bexpansi\b/,
     /\bakuisisi\b/,
     /\bmerger\b/,
@@ -608,13 +628,13 @@ function enforceFormat(reply: string, multiPersona: boolean): string {
     .replace(/^Broto:\s*/im, "")
     .replace(/\n\s*Rara:\s*/im, "\n\n")
     .replace(/\n\s*Rere:\s*/im, "\n\n")
-    .replace(/\n\s*DR:\s*/im, "\n\n");
+    .replace(/\n\s*Kresno:\s*/im, "\n\n");
   return cleaned.trim();
 }
 
 function detectPersonaMention(message: string): boolean {
   const lower = message.toLowerCase();
-  const hasPersonaName = /\b(dr|raha|bapak|bapa|abah|ykw|broto|rara|rere)\b/.test(lower);
+  const hasPersonaName = /\b(kresno|kena|bono|broto|rara|rere)\b/.test(lower);
   if (!hasPersonaName) return false;
 
   const opinionSignals = [
@@ -632,24 +652,21 @@ function detectPersonaMention(message: string): boolean {
 function detectDRIdentity(message: string): boolean {
   const lower = message.toLowerCase();
   const patterns = [
-    /\b(ini\s+gw\s+dr|gw\s+dr\s+nih|gw\s+tuh|gw\s+sebenernya|tentang\s+gw)\b/,
+    /\b(ini\s+gw\s+kresno|gw\s+kresno\s+nih|gw\s+tuh|gw\s+sebenernya|tentang\s+gw)\b/,
     /\b(gw\s+orangnya|gw\s+suka|gw\s+gak\s+suka|gw\s+kagum|gw\s+idola)\b/,
     /\b(menurut\s+gw\s+tentang\s+diri\s+gw|kebiasaan\s+gw|prinsip\s+gw)\b/,
-    /\b(orang\s+(bilang|mikir|liat|anggap|nilai)\s+(gw|dr))\b/,
+    /\b(orang\s+(bilang|mikir|liat|anggap|nilai)\s+(gw|kresno))\b/,
     /\b(gw\s+(mirip|kayak|seperti|ibarat))\b/,
     /\b(film\s+(favorit|kesukaan)|tokoh\s+(idola|favorit|panutan))\b/,
     /\b(gw\s+percaya|gw\s+yakin|filosofi\s+gw|nilai\s+gw)\b/,
     /\b(gw\s+muslim|agama\s+gw|iman\s+gw|spiritual)\b/,
     /\b(kekuatan\s+gw|kelemahan\s+gw|sisi\s+(baik|buruk)\s+gw)\b/,
-    /\b(sebagian\s+orang\s+mikir|orang.{0,20}mirin|orang.{0,20}lihat\s+(gw|dr))\b/,
+    /\b(sebagian\s+orang\s+mikir|orang.{0,20}mirin|orang.{0,20}lihat\s+(gw|kresno))\b/,
     /\b(gw\s+kurang\s+suka|gw\s+lebih\s+suka)\b/,
     /\b(dia\s+suka|dia\s+kurang\s+suka|dia\s+lebih\s+suka|dia\s+idola)/,
-    /\b(dr\s+tuh|dr\s+orangnya|dr\s+itu)/,
-    /\b(raha\s+tuh|raha\s+orangnya|raha\s+itu|raha\s+suka|raha\s+gak\s+suka)/,
-    /\b(bapak\s+tuh|bapak\s+itu|bapak\s+orangnya|bapak\s+suka|bapak\s+gak\s+suka)/,
-    /\b(bapa\s+tuh|bapa\s+itu|bapa\s+orangnya|bapa\s+suka|bapa\s+gak\s+suka)/,
-    /\b(abah\s+tuh|abah\s+itu|abah\s+orangnya|abah\s+suka|abah\s+gak\s+suka)/,
-    /\b(ykw\s+tuh|ykw\s+itu|ykw\s+orangnya|ykw\s+suka|ykw\s+gak\s+suka)/,
+    /\b(kresno\s+tuh|kresno\s+orangnya|kresno\s+itu)/,
+    /\b(kena\s+tuh|kena\s+orangnya|kena\s+itu|kena\s+suka|kena\s+gak\s+suka)/,
+    /\b(bono\s+tuh|bono\s+orangnya|bono\s+itu|bono\s+suka|bono\s+gak\s+suka)/,
     /\b(gw\s+gak\s+suka\s+dipanggil|jangan\s+panggil\s+gw|panggil\s+gw|panggilan\s+gw)/,
   ];
   return patterns.some((p) => p.test(lower));
@@ -746,7 +763,7 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
   if (isTeam || isOwner) {
     const members = await getTeamMembers("active");
     if (members.length > 0) {
-      context += `\n\n---\nNODE_TEAM — Orang-orang yang dikenal DR:\n`;
+      context += `\n\n---\nNODE_TEAM â€” Orang-orang yang dikenal Kresno:\n`;
       const grouped: Record<string, typeof members> = {};
       for (const m of members) {
         const cat = m.category || "team";
@@ -760,7 +777,7 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
         for (const m of catMembers) {
           context += `- **${m.name}**`;
           if (m.aliases) context += ` (alias: ${m.aliases})`;
-          if (m.position) context += ` — ${m.position}`;
+          if (m.position) context += ` â€” ${m.position}`;
           const details: string[] = [];
           if (m.strengths) details.push(`Kelebihan: ${m.strengths}`);
           if (m.weaknesses) details.push(`Kelemahan: ${m.weaknesses}`);
@@ -782,17 +799,17 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
         if (m.aliases) names.push(...m.aliases.split(",").map(a => a.trim()).filter(Boolean));
         return names;
       });
-      context += `\nDARVIS SUDAH KENAL ${members.length} orang (${allNames.join(", ")}). RULES KETAT:`;
-      context += `\n1. Kalau DR sebut nama yang ADA di daftar ini (termasuk alias), JANGAN tanya lagi siapa dia. Langsung lanjut natural pakai info yang sudah ada.`;
-      context += `\n2. Kalau DR sebut nama BARU yang BELUM ada di daftar, tanya "Siapa [nama]?" SEKALI SAJA, lalu simpan jawabannya.`;
-      context += `\n3. JANGAN PERNAH tanya ulang soal orang yang sudah pernah dibahas/disimpan sebelumnya — ini SANGAT menjengkelkan user.\n`;
+      context += `\nKREVIA SUDAH KENAL ${members.length} orang (${allNames.join(", ")}). RULES KETAT:`;
+      context += `\n1. Kalau Kresno sebut nama yang ADA di daftar ini (termasuk alias), JANGAN tanya lagi siapa dia. Langsung lanjut natural pakai info yang sudah ada.`;
+      context += `\n2. Kalau Kresno sebut nama BARU yang BELUM ada di daftar, tanya "Siapa [nama]?" SEKALI SAJA, lalu simpan jawabannya.`;
+      context += `\n3. JANGAN PERNAH tanya ulang soal orang yang sudah pernah dibahas/disimpan sebelumnya â€” ini SANGAT menjengkelkan user.\n`;
 
       if (isPersona) {
         const membersWithPersona = members.filter(m => m.work_style || m.communication_style || m.triggers || m.commitments || m.personality_notes);
         const membersWithoutPersona = members.filter(m => !m.work_style && !m.communication_style && !m.triggers && !m.commitments && !m.personality_notes);
-        context += `\nPERSONA PROFILING AKTIF — ${membersWithPersona.length} orang sudah punya profil persona, ${membersWithoutPersona.length} belum.`;
-        context += `\nKalau DR ngomongin karakter/sifat/gaya seseorang, TANGKAP dan simpan. Boleh gali lebih dalam secara natural: "Gimana cara dia handle tekanan?" / "Dia tipe yang harus di-push atau self-driven?" — tapi JANGAN interogasi, ngobrol aja natural.`;
-        context += `\nKalau DR tanya rekomendasi delegasi/assignment, GUNAKAN data persona yang ada untuk kasih saran yang tajam dan personal.`;
+        context += `\nPERSONA PROFILING AKTIF â€” ${membersWithPersona.length} orang sudah punya profil persona, ${membersWithoutPersona.length} belum.`;
+        context += `\nKalau Kresno ngomongin karakter/sifat/gaya seseorang, TANGKAP dan simpan. Boleh gali lebih dalam secara natural: "Gimana cara dia handle tekanan?" / "Dia tipe yang harus di-push atau self-driven?" â€” tapi JANGAN interogasi, ngobrol aja natural.`;
+        context += `\nKalau Kresno tanya rekomendasi delegasi/assignment, GUNAKAN data persona yang ada untuk kasih saran yang tajam dan personal.`;
       }
     }
   }
@@ -801,13 +818,13 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
     const upcoming = await getUpcomingMeetings();
     const today = await getTodayMeetings();
     if (upcoming.length > 0 || today.length > 0) {
-      context += `\n\n---\nNODE_MEETING — Jadwal Meeting:\n`;
+      context += `\n\n---\nNODE_MEETING â€” Jadwal Meeting:\n`;
       if (today.length > 0) {
         context += `Hari ini:\n`;
         for (const m of today) {
           context += `- ${m.title} (${m.date_time || "waktu belum ditentukan"})`;
-          if (m.participants) context += ` — Peserta: ${m.participants}`;
-          if (m.agenda) context += ` — Agenda: ${m.agenda}`;
+          if (m.participants) context += ` â€” Peserta: ${m.participants}`;
+          if (m.agenda) context += ` â€” Agenda: ${m.agenda}`;
           context += `\n`;
         }
       }
@@ -816,7 +833,7 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
         context += `Mendatang:\n`;
         for (const m of futureOnly.slice(0, 5)) {
           context += `- ${m.title} (${m.date_time || "waktu belum ditentukan"})`;
-          if (m.participants) context += ` — Peserta: ${m.participants}`;
+          if (m.participants) context += ` â€” Peserta: ${m.participants}`;
           context += `\n`;
         }
       }
@@ -827,18 +844,18 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
   if (isProject) {
     const projects = await getProjects("active");
     if (projects.length > 0) {
-      context += `\n\n---\nNODE_PROJECTS — Project Aktif:\n`;
+      context += `\n\n---\nNODE_PROJECTS â€” Project Aktif:\n`;
       for (const p of projects) {
         context += `- **${p.name}**`;
         if (p.pic) context += ` (PIC: ${p.pic})`;
         if (p.status) context += ` [${p.status}]`;
-        if (p.progress) context += ` — Progress: ${p.progress}%`;
-        if (p.deadline) context += ` — Deadline: ${p.deadline}`;
-        if (p.description) context += ` — ${p.description}`;
-        if (p.milestones) context += ` — Milestones: ${p.milestones}`;
+        if (p.progress) context += ` â€” Progress: ${p.progress}%`;
+        if (p.deadline) context += ` â€” Deadline: ${p.deadline}`;
+        if (p.description) context += ` â€” ${p.description}`;
+        if (p.milestones) context += ` â€” Milestones: ${p.milestones}`;
         context += `\n`;
       }
-      context += `Referensi project secara natural. Bantu mas DR pantau progress dan identifikasi bottleneck.`;
+      context += `Referensi project secara natural. Bantu mas Kresno pantau progress dan identifikasi bottleneck.`;
     }
   }
 
@@ -849,16 +866,16 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
       context += `\n\n---\nACTION ITEMS OVERDUE (${overdue.length}):\n`;
       for (const a of overdue.slice(0, 5)) {
         context += `- ${a.title}`;
-        if (a.assignee) context += ` → ${a.assignee}`;
+        if (a.assignee) context += ` â†’ ${a.assignee}`;
         if (a.deadline) context += ` (deadline: ${a.deadline})`;
         context += ` [${a.priority}]\n`;
       }
-      context += `Ingatkan mas DR tentang item overdue secara natural jika relevan.`;
+      context += `Ingatkan mas Kresno tentang item overdue secara natural jika relevan.`;
     } else if (pending.length > 0 && isAction) {
       context += `\n\n---\nACTION ITEMS PENDING (${pending.length}):\n`;
       for (const a of pending.slice(0, 5)) {
         context += `- ${a.title}`;
-        if (a.assignee) context += ` → ${a.assignee}`;
+        if (a.assignee) context += ` â†’ ${a.assignee}`;
         if (a.deadline) context += ` (deadline: ${a.deadline})`;
         context += ` [${a.priority}]\n`;
       }
@@ -869,41 +886,41 @@ async function buildSecretaryContext(message: string, isOwner: boolean = false):
 }
 
 async function extractProfileEnrichment(userId: string, userMessage: string, isContributorMode = false) {
-  const contributorPrompt = `Kamu adalah sistem ekstraksi profil untuk DARVIS. Pesan ini datang dari KONTRIBUTOR — seseorang yang mengenal DR (Dian Ramadhan) secara pribadi. Karena kontributor pasti kenal DR, semua yang mereka sampaikan memiliki akurasi tinggi.
+  const contributorPrompt = `Kamu adalah sistem ekstraksi profil untuk KREVIA. Pesan ini datang dari KONTRIBUTOR â€” seseorang yang mengenal Kresno secara pribadi. Karena kontributor pasti kenal Kresno, semua yang mereka sampaikan memiliki akurasi tinggi.
 
 Pesan kontributor: "${userMessage}"
 
-TUGAS: Ekstrak SEMUA informasi yang bisa memperkaya pemahaman tentang DR. Tangkap semuanya — cerita, opini, kesan, pengalaman bersama, sifat yang diamati, kebiasaan, cara bicara, reaksi, preferensi, apapun yang disampaikan tentang DR.
+TUGAS: Ekstrak SEMUA informasi yang bisa memperkaya pemahaman tentang Kresno. Tangkap semuanya â€” cerita, opini, kesan, pengalaman bersama, sifat yang diamati, kebiasaan, cara bicara, reaksi, preferensi, apapun yang disampaikan tentang Kresno.
 
 Ekstrak dalam format JSON array. Setiap item:
-- category: salah satu dari "persepsi_orang" (bagaimana kontributor melihat/menilai DR), "cerita_bersama" (pengalaman/momen bersama DR), "tokoh_idola" (tokoh yang dikagumi/disebut DR), "film_favorit" (film/media yang disukai), "prinsip_spiritual" (nilai religius/spiritual), "karakter_personal" (sifat/karakter yang diamati), "kebiasaan" (habit/kebiasaan yang diamati), "filosofi" (cara pandang/filosofi hidup DR), "preferensi" (hal yang disukai/tidak disukai), "cara_bicara" (gaya komunikasi/ungkapan khas), "relasi" (hubungan DR dengan orang lain)
-- fact: deskripsi dalam 1-2 kalimat bahasa Indonesia, ditulis sebagai observasi tentang DR dari sudut pandang orang ketiga
+- category: salah satu dari "persepsi_orang" (bagaimana kontributor melihat/menilai Kresno), "cerita_bersama" (pengalaman/momen bersama Kresno), "tokoh_idola" (tokoh yang dikagumi/disebut Kresno), "film_favorit" (film/media yang disukai), "prinsip_spiritual" (nilai religius/spiritual), "karakter_personal" (sifat/karakter yang diamati), "kebiasaan" (habit/kebiasaan yang diamati), "filosofi" (cara pandang/filosofi hidup Kresno), "preferensi" (hal yang disukai/tidak disukai), "cara_bicara" (gaya komunikasi/ungkapan khas), "relasi" (hubungan Kresno dengan orang lain)
+- fact: deskripsi dalam 1-2 kalimat bahasa Indonesia, ditulis sebagai observasi tentang Kresno dari sudut pandang orang ketiga
 - confidence: 0.5-1.0 (set tinggi karena dari orang yang kenal langsung)
 - source_quote: kutipan singkat dari pesan asli
 
 RULES:
 - Tangkap SEMUA informasi relevan, jangan skip apapun
-- Bahkan opini subjektif kontributor tentang DR tetap berharga — tangkap sebagai "persepsi_orang"
-- Cerita/pengalaman bersama sangat berharga — tangkap sebagai "cerita_bersama"
-- Tulis fact sebagai pernyataan tentang DR, contoh: "Menurut orang yang kenal DR, dia punya karisma natural yang kuat"
+- Bahkan opini subjektif kontributor tentang Kresno tetap berharga â€” tangkap sebagai "persepsi_orang"
+- Cerita/pengalaman bersama sangat berharga â€” tangkap sebagai "cerita_bersama"
+- Tulis fact sebagai pernyataan tentang Kresno, contoh: "Menurut orang yang kenal Kresno, dia punya karisma natural yang kuat"
 - Pisahkan fakta berbeda jadi item terpisah
-- Hanya kembalikan [] jika pesan benar-benar tidak ada hubungannya dengan DR sama sekali (misal: "halo" saja)
+- Hanya kembalikan [] jika pesan benar-benar tidak ada hubungannya dengan Kresno sama sekali (misal: "halo" saja)
 
 Respond ONLY with valid JSON array.`;
 
-  const ownerPrompt = `Kamu adalah sistem ekstraksi profil untuk DARVIS. Analisis pesan berikut dan ekstrak fakta-fakta personal tentang DR (Dian Ramadhan) yang disampaikan.
+  const ownerPrompt = `Kamu adalah sistem ekstraksi profil untuk KREVIA. Analisis pesan berikut dan ekstrak fakta-fakta personal tentang Kresno yang disampaikan.
 
 Pesan: "${userMessage}"
 
 Ekstrak fakta personal dalam format JSON array. Setiap fakta harus memiliki:
-- category: salah satu dari "persepsi_orang" (bagaimana orang lain melihat DR), "tokoh_idola" (tokoh yang dikagumi/tidak dikagumi), "film_favorit" (film yang disukai), "prinsip_spiritual" (nilai religius/spiritual), "karakter_personal" (sifat/karakter pribadi), "kebiasaan" (habit/kebiasaan), "filosofi" (cara pandang/filosofi hidup), "preferensi" (hal yang disukai/tidak disukai)
-- fact: deskripsi fakta dalam 1-2 kalimat bahasa Indonesia, ditulis sebagai fakta tentang DR (bukan kutipan langsung)
+- category: salah satu dari "persepsi_orang" (bagaimana orang lain melihat Kresno), "tokoh_idola" (tokoh yang dikagumi/tidak dikagumi), "film_favorit" (film yang disukai), "prinsip_spiritual" (nilai religius/spiritual), "karakter_personal" (sifat/karakter pribadi), "kebiasaan" (habit/kebiasaan), "filosofi" (cara pandang/filosofi hidup), "preferensi" (hal yang disukai/tidak disukai)
+- fact: deskripsi fakta dalam 1-2 kalimat bahasa Indonesia, ditulis sebagai fakta tentang Kresno (bukan kutipan langsung)
 - confidence: 0.6-1.0
 - source_quote: kutipan singkat dari pesan asli yang jadi bukti
 
 RULES:
 - Hanya ekstrak fakta NYATA yang disebutkan, jangan berasumsi
-- Tulis fact sebagai pernyataan tentang DR, contoh: "DR dikagumi karena karisma mirip Jordan Belfort" bukan "gw mirip Jordan Belfort"
+- Tulis fact sebagai pernyataan tentang Kresno, contoh: "Kresno dikagumi karena karisma mirip Jordan Belfort" bukan "gw mirip Jordan Belfort"
 - Pisahkan fakta berbeda jadi item terpisah
 - Maksimal 10 fakta per ekstraksi
 - Jika tidak ada fakta personal yang jelas, kembalikan []
@@ -913,13 +930,7 @@ Respond ONLY with valid JSON array.`;
   const prompt = isContributorMode ? contributorPrompt : ownerPrompt;
 
   try {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5",
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 2048,
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim();
+    const raw = await generateBackgroundText(prompt, 1024);
     if (!raw) return;
 
     const jsonMatch = raw.match(/\[[\s\S]*\]/);
@@ -948,7 +959,7 @@ Respond ONLY with valid JSON array.`;
 
     if (validItems.length > 0) {
       await bulkSaveProfileEnrichments(userId, validItems);
-      console.log(`Profile enrichment: captured ${validItems.length} fact(s) about DR`);
+      console.log(`Profile enrichment: captured ${validItems.length} fact(s) about Kresno`);
     }
   } catch (err: any) {
     console.error("Profile enrichment extraction failed:", err?.message || err);
@@ -956,14 +967,14 @@ Respond ONLY with valid JSON array.`;
 }
 
 async function extractPersonaFeedback(userId: string, userMessage: string, assistantReply: string) {
-  const prompt = `Kamu adalah sistem pendeteksi feedback persona. Analisis pesan berikut dan cek apakah ada penilaian/pendapat/cerita tentang DR, Broto, Rara, atau Rere.
+  const prompt = `Kamu adalah sistem pendeteksi feedback persona. Analisis pesan berikut dan cek apakah ada penilaian/pendapat/cerita tentang Kresno, Broto, Rara, atau Rere.
 
 Pesan user: "${userMessage}"
 
-Balasan DARVIS: "${assistantReply}"
+Balasan KREVIA: "${assistantReply}"
 
-Jika user menyebutkan pendapat, kesan, penilaian, atau cerita tentang salah satu dari DR (alias: Raha, Bapak, Bapa, Abah, YKW), Broto, Rara, atau Rere, ekstrak dalam format JSON array:
-- target: "dr" (gunakan "dr" juga untuk Raha/Bapak/Bapa/Abah/YKW) atau "broto" atau "rara" atau "rere"
+Jika user menyebutkan pendapat, kesan, penilaian, atau cerita tentang salah satu dari Kresno (alias: Kena, Bono, Mas), Broto, Rara, atau Rere, ekstrak dalam format JSON array:
+- target: "dr" (gunakan "dr" juga untuk Kresno/Kena/Bono/Mas) atau "broto" atau "rara" atau "rere"
 - feedback: ringkasan pendapat/kesan dalam 1-2 kalimat bahasa Indonesia
 - sentiment: "positive", "negative", "neutral", atau "mixed"
 - confidence: 0.5-1.0
@@ -971,21 +982,15 @@ Jika user menyebutkan pendapat, kesan, penilaian, atau cerita tentang salah satu
 
 RULES:
 - Hanya ekstrak jika ada pendapat/penilaian NYATA, bukan sekadar menyebut nama
-- "DR" di sini merujuk ke persona/orang bernama DR (alias: Raha, Bapak, Bapa, Abah, YKW), BUKAN DARVIS sebagai sistem
-- Jika user menyebut "Raha", "Bapak", "Bapa", "Abah", atau "YKW" dengan opini, target tetap "dr"
-- Jangan ekstrak dari respons DARVIS, hanya dari pesan USER
+- "Kresno" di sini merujuk ke persona/orang bernama Kresno (alias: Kena, Bono, Mas), BUKAN KREVIA sebagai sistem
+- Jika user menyebut "Kresno", "Kena", atau "Bono" dengan opini, target tetap "dr"
+- Jangan ekstrak dari respons KREVIA, hanya dari pesan USER
 - Jika tidak ada feedback, kembalikan []
 
 Respond ONLY with valid JSON array.`;
 
   try {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5",
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 1024,
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim();
+    const raw = await generateBackgroundText(prompt, 768);
     if (!raw) return;
 
     const jsonMatch = raw.match(/\[[\s\S]*\]/);
@@ -1023,14 +1028,11 @@ Respond ONLY with valid JSON array.`;
 
 function redactOwnerIdentity(text: string): string {
   const patterns = [
-    /\bmas\s+DR\b/gi,
+    /\bmas\s+Kresno\b/gi,
+    /\bKena\b/gi,
+    /\bBono\b/gi,
     /\bmas\s+Dian\b/gi,
     /\bDian\s+Ramadhan\b/gi,
-    /\bBapak\b/gi,
-    /\bBapa\b/gi,
-    /\bAbah\b/gi,
-    /\bYKW\b/gi,
-    /\bRaha\b/gi,
   ];
 
   let result = text;
@@ -1051,10 +1053,10 @@ function redactOwnerIdentity(text: string): string {
 }
 
 function mergePersonasToUnifiedVoice(text: string): string {
-  const brotoMatch = text.match(/Broto:\s*([\s\S]*?)(?=\n\s*(?:Rara|Rere|DR)\s*:|$)/i);
-  const raraMatch = text.match(/Rara:\s*([\s\S]*?)(?=\n\s*(?:Rere|DR)\s*:|$)/i);
-  const rereMatch = text.match(/Rere:\s*([\s\S]*?)(?=\n\s*DR\s*:|$)/i);
-  const drMatch = text.match(/DR:\s*([\s\S]*?)$/i);
+  const brotoMatch = text.match(/Broto:\s*([\s\S]*?)(?=\n\s*(?:Rara|Rere|Kresno)\s*:|$)/i);
+  const raraMatch = text.match(/Rara:\s*([\s\S]*?)(?=\n\s*(?:Rere|Kresno)\s*:|$)/i);
+  const rereMatch = text.match(/Rere:\s*([\s\S]*?)(?=\n\s*Kresno\s*:|$)/i);
+  const drMatch = text.match(/Kresno:\s*([\s\S]*?)$/i);
 
   const hasLabels = brotoMatch || raraMatch || rereMatch || drMatch;
   if (!hasLabels) {
@@ -1086,11 +1088,11 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
-  app.get("/api/download/darvis-gpts", (_req, res) => {
-    const zipPath = path.join(process.cwd(), "public", "darvis-gpts.zip");
+  app.get("/api/download/krevia-gpts", (_req, res) => {
+    const zipPath = path.join(process.cwd(), "public", "krevia-gpts.zip");
     if (fs.existsSync(zipPath)) {
       res.setHeader("Content-Type", "application/zip");
-      res.setHeader("Content-Disposition", "attachment; filename=darvis-gpts.zip");
+      res.setHeader("Content-Disposition", "attachment; filename=krevia-gpts.zip");
       fs.createReadStream(zipPath).pipe(res);
     } else {
       res.status(404).json({ error: "File not found" });
@@ -1153,6 +1155,89 @@ export async function registerRoutes(
     }
   });
 
+  // ==================== WHATSAPP WEBHOOK API (PUBLIC) ====================
+  app.get("/api/wa/webhook", (req, res) => {
+    try {
+      const mode = String(req.query["hub.mode"] || "");
+      const token = String(req.query["hub.verify_token"] || "");
+      const challenge = String(req.query["hub.challenge"] || "");
+      if (!verifyWebhookToken(mode, token)) {
+        return res.status(403).send("Forbidden");
+      }
+      return res.status(200).send(challenge);
+    } catch (err: any) {
+      console.error("WA webhook verify error:", err?.message || err);
+      return res.status(500).send("Internal Server Error");
+    }
+  });
+
+  app.post("/api/wa/webhook", async (req, res) => {
+    try {
+      const rawBody = Buffer.isBuffer((req as any).rawBody) ? (req as any).rawBody : Buffer.from(JSON.stringify(req.body || {}));
+      const signature = req.header("x-hub-signature-256") || undefined;
+      if (!verifyWebhookSignature(rawBody, signature)) {
+        await createWAAuditLog("webhook_invalid_signature", "Webhook rejected due to invalid signature");
+        return res.status(401).json({ success: false, message: "Invalid signature" });
+      }
+
+      const cfg = getWhatsAppConfig();
+      const events = parseInboundEvents(req.body);
+      if (events.length === 0) return res.status(200).json({ success: true, processed: 0 });
+
+      let processed = 0;
+      for (const event of events) {
+        try {
+          await upsertWAContact(event.from, event.profileName);
+          const inbound = await saveWAInboundMessage({
+            wa_phone: event.from,
+            wa_message_id: event.waMessageId,
+            message_type: event.messageType,
+            message_text: event.text,
+            payload: event.payload,
+          });
+          if (!inbound.inserted) continue;
+
+          const draft = await generateWhatsAppDraftReply({
+            inboundText: event.text,
+            contactName: event.profileName,
+          });
+
+          const outboundId = await createWAOutboundDraft({
+            wa_phone: event.from,
+            inbound_id: inbound.id,
+            reply_text: draft,
+            mode: cfg.autoReplyMode,
+          });
+
+          if (!cfg.autoReplyEnabled || cfg.autoReplyMode === "draft") {
+            await createWAApprovalQueue(inbound.id, outboundId);
+            await createWAAuditLog("draft_created", JSON.stringify({ inboundId: inbound.id, outboundId, waPhone: event.from }));
+          } else {
+            try {
+              const sendResult = await sendWhatsAppText({ to: event.from, text: draft });
+              await markWAOutboundSent(outboundId, sendResult.waMessageId || "");
+              await createWAAuditLog("auto_sent", JSON.stringify({ inboundId: inbound.id, outboundId, waPhone: event.from }));
+            } catch (sendErr: any) {
+              await markWAOutboundFailed(outboundId, sendErr?.message || "Unknown send error");
+              await createWAApprovalQueue(inbound.id, outboundId);
+              await createWAAuditLog("auto_send_failed", JSON.stringify({ inboundId: inbound.id, outboundId, error: sendErr?.message || "Unknown send error" }));
+            }
+          }
+
+          processed += 1;
+        } catch (eventErr: any) {
+          await createWAAuditLog("webhook_event_error", JSON.stringify({ error: eventErr?.message || "Unknown error", waMessageId: event.waMessageId }));
+        }
+      }
+
+      return res.status(200).json({ success: true, processed });
+    } catch (err: any) {
+      console.error("WA webhook process error:", err?.message || err);
+      await createWAAuditLog("webhook_process_error", err?.message || "Unknown error");
+      return res.status(500).json({ success: false, message: "Internal server error" });
+    }
+  });
+
   app.post("/api/contributor-identify", async (req, res) => {
     try {
       if (req.session.isContributor !== true) {
@@ -1184,6 +1269,81 @@ export async function registerRoutes(
       return res.json({ enrichments });
     } catch (err: any) {
       console.error("Contributor enrichments API error:", err?.message || err);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  // ==================== WHATSAPP COPILOT API (OWNER) ====================
+  app.get("/api/wa/status", async (req, res) => {
+    try {
+      if (req.session.isOwner !== true) return res.status(403).json({ message: "Owner only" });
+      const cfg = getWhatsAppConfig();
+      return res.json({
+        configured: isWhatsAppConfigured(cfg),
+        autoReplyEnabled: cfg.autoReplyEnabled,
+        autoReplyMode: cfg.autoReplyMode,
+        verifyTokenSet: Boolean(cfg.verifyToken),
+        accessTokenSet: Boolean(cfg.accessToken),
+        phoneNumberIdSet: Boolean(cfg.phoneNumberId),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.get("/api/wa/approvals", async (req, res) => {
+    try {
+      if (req.session.isOwner !== true) return res.status(403).json({ message: "Owner only" });
+      const limit = Math.min(Math.max(Number(req.query.limit || 50), 1), 200);
+      const items = await getWAPendingApprovals(limit);
+      return res.json({ items });
+    } catch (err: any) {
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/wa/approvals/:id/reject", async (req, res) => {
+    try {
+      if (req.session.isOwner !== true) return res.status(403).json({ message: "Owner only" });
+      const id = Number(req.params.id);
+      const notes = typeof req.body?.notes === "string" ? req.body.notes : null;
+      const existing = await getWAApprovalById(id);
+      if (!existing) return res.status(404).json({ message: "Not found" });
+      if (existing.status !== "pending") return res.status(400).json({ message: "Approval already processed" });
+
+      await setWAApprovalStatus(id, "rejected", "owner_master", notes);
+      await createWAAuditLog("approval_rejected", JSON.stringify({ approvalId: id, outboundId: existing.outbound_id }));
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/wa/approvals/:id/approve", async (req, res) => {
+    try {
+      if (req.session.isOwner !== true) return res.status(403).json({ message: "Owner only" });
+      const id = Number(req.params.id);
+      const existing = await getWAApprovalById(id);
+      if (!existing) return res.status(404).json({ message: "Not found" });
+      if (existing.status !== "pending") return res.status(400).json({ message: "Approval already processed" });
+
+      const text = typeof req.body?.text === "string" && req.body.text.trim()
+        ? req.body.text.trim()
+        : existing.outbound_reply_text;
+
+      try {
+        const sent = await sendWhatsAppText({ to: existing.inbound_phone, text });
+        await markWAOutboundSent(existing.outbound_id, sent.waMessageId || "");
+        await setWAApprovalStatus(id, "sent", "owner_master", null);
+        await createWAAuditLog("approval_sent", JSON.stringify({ approvalId: id, outboundId: existing.outbound_id, waPhone: existing.inbound_phone }));
+        return res.json({ success: true, waMessageId: sent.waMessageId || null });
+      } catch (sendErr: any) {
+        await markWAOutboundFailed(existing.outbound_id, sendErr?.message || "Unknown send error");
+        await setWAApprovalStatus(id, "approved", "owner_master", `Send failed: ${sendErr?.message || "Unknown send error"}`);
+        await createWAAuditLog("approval_send_failed", JSON.stringify({ approvalId: id, outboundId: existing.outbound_id, error: sendErr?.message || "Unknown send error" }));
+        return res.status(502).json({ success: false, message: sendErr?.message || "Send failed" });
+      }
+    } catch (err: any) {
       return res.status(500).json({ message: "Internal server error" });
     }
   });
@@ -1820,12 +1980,15 @@ export async function registerRoutes(
           { name: "Egi", position: "Direktur Kepatuhan PT KPF", responsibilities: "Kepatuhan dan compliance PT KPF", notes: "SEED_FROM_PROFILE", category: "direksi" },
           { name: "Iriawan", position: "Direktur Utama PT SGB", responsibilities: "Memimpin operasional PT SGB", notes: "SEED_FROM_PROFILE", aliases: "Mas Ir, Ir", category: "direksi" },
           { name: "Oji", position: "Direktur Kepatuhan PT SGB", responsibilities: "Kepatuhan dan compliance PT SGB", notes: "SEED_FROM_PROFILE", category: "direksi" },
-          { name: "Nelson Lee", position: "Big Boss / Atasan DR", responsibilities: "Pimpinan tertinggi, atasan langsung DR", notes: "SEED_FROM_PROFILE", aliases: "Tailo, Ko Nelson", category: "management" },
+          { name: "Nelson Lee", position: "Big Boss / Atasan Kresno", responsibilities: "Pimpinan tertinggi, atasan langsung Kresno", notes: "SEED_FROM_PROFILE", aliases: "Tailo, Ko Nelson", category: "management" },
           { name: "Bowo", position: "Chief Legal & Lawyer Kantor", responsibilities: "Legal, hukum, dan kepatuhan perusahaan", notes: "SEED_FROM_PROFILE", category: "management" },
           { name: "Kiki", position: "Chief Operasional / Dealing", responsibilities: "Operasional dan dealing perusahaan", notes: "SEED_FROM_PROFILE", category: "management" },
-          { name: "Lisa", position: "Istri DR", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
-          { name: "Vito", position: "Anak sulung DR", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
-          { name: "Veeta", position: "Anak bungsu DR", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
+          { name: "Agus", position: "Bapa", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
+          { name: "Nurwidia Hafni", position: "Ibu", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
+          { name: "Kiky", position: "Kakak 1", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
+          { name: "Dola", position: "Kakak 2", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
+          { name: "Ratu Kesya", position: "Calon istri", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
+          { name: "Kiki Maryam", position: "Camer", responsibilities: null, notes: "SEED_FROM_PROFILE", category: "family" },
           { name: "Aulia", position: "Sekretaris PT EWF", responsibilities: "Administrasi dan kesekretariatan PT Equityworld Futures", notes: "SEED_FROM_PROFILE", category: "team" },
           { name: "Jaki", position: "Sekretaris PT BPF", responsibilities: "Administrasi dan kesekretariatan PT Bestprofit Futures", notes: "SEED_FROM_PROFILE", category: "team" },
           { name: "Cangka", position: "Sekretaris PT SGB", responsibilities: "Administrasi dan kesekretariatan PT Solid Gold Berjangka", notes: "SEED_FROM_PROFILE", category: "team" },
@@ -1845,20 +2008,20 @@ export async function registerRoutes(
       }
 
       const seedPreferences = [
-        { category: "gaya_berpikir", insight: "Multimode thinker — bisa berpindah antara makro-strategis, teknis-detail, kreatif, dan humanistik dalam satu percakapan", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
-        { category: "gaya_berpikir", insight: "Berpikir sistemik — selalu lihat gambaran besar dan koneksi antar bagian sebelum eksekusi", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
-        { category: "gaya_kepemimpinan", insight: "High expectation & fast-paced — standar tinggi, mengharapkan kecepatan dan inisiatif dari tim", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
-        { category: "gaya_kepemimpinan", insight: "Tegas tapi peduli — keras pada standar, tapi perhatian pada kondisi personal tim", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
-        { category: "filosofi_bisnis", insight: "Legacy jangka panjang lebih penting dari hasil instan — membangun sistem yang bisa jalan tanpa ketergantungan individu", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
-        { category: "filosofi_bisnis", insight: "Speed over protocol — lebih baik minta maaf daripada izin, meritokrasi ide bukan senioritas", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
-        { category: "prinsip_hidup", insight: "Regenerasi kader — bukan sekadar pelatihan tapi pembentukan, agar sistem bisa jalan tanpa satu orang", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
-        { category: "pola_stres", insight: "Terlalu banyak proyek jalan bersamaan — energi kepecah, mental load tinggi tanpa ventilasi cukup", confidence: 0.85, source_summary: "SEED_FROM_PROFILE" },
-        { category: "area_blind_spot", insight: "Cenderung micromanage di beberapa titik — perlu latih trust & delegation lebih", confidence: 0.85, source_summary: "SEED_FROM_PROFILE" },
-        { category: "area_blind_spot", insight: "Kadang terlalu cepat eksekusi tanpa validasi ulang di lapangan — perfeksionis sistem bisa tunda implementasi", confidence: 0.85, source_summary: "SEED_FROM_PROFILE" },
+        { category: "gaya_berpikir", insight: "Multimode thinker â€” bisa berpindah antara makro-strategis, teknis-detail, kreatif, dan humanistik dalam satu percakapan", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
+        { category: "gaya_berpikir", insight: "Berpikir sistemik â€” selalu lihat gambaran besar dan koneksi antar bagian sebelum eksekusi", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
+        { category: "gaya_kepemimpinan", insight: "High expectation & fast-paced â€” standar tinggi, mengharapkan kecepatan dan inisiatif dari tim", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
+        { category: "gaya_kepemimpinan", insight: "Tegas tapi peduli â€” keras pada standar, tapi perhatian pada kondisi personal tim", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
+        { category: "filosofi_bisnis", insight: "Legacy jangka panjang lebih penting dari hasil instan â€” membangun sistem yang bisa jalan tanpa ketergantungan individu", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
+        { category: "filosofi_bisnis", insight: "Speed over protocol â€” lebih baik minta maaf daripada izin, meritokrasi ide bukan senioritas", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
+        { category: "prinsip_hidup", insight: "Regenerasi kader â€” bukan sekadar pelatihan tapi pembentukan, agar sistem bisa jalan tanpa satu orang", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
+        { category: "pola_stres", insight: "Terlalu banyak proyek jalan bersamaan â€” energi kepecah, mental load tinggi tanpa ventilasi cukup", confidence: 0.85, source_summary: "SEED_FROM_PROFILE" },
+        { category: "area_blind_spot", insight: "Cenderung micromanage di beberapa titik â€” perlu latih trust & delegation lebih", confidence: 0.85, source_summary: "SEED_FROM_PROFILE" },
+        { category: "area_blind_spot", insight: "Kadang terlalu cepat eksekusi tanpa validasi ulang di lapangan â€” perfeksionis sistem bisa tunda implementasi", confidence: 0.85, source_summary: "SEED_FROM_PROFILE" },
         { category: "gaya_bahasa", insight: "Santai dan to the point, kadang pakai bahasa gaul, tapi tegas dan serius kalau konteksnya berat", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
-        { category: "preferensi_komunikasi", insight: "Suka sparring intelektual — butuh partner yang menantang dan berani beda pendapat, bukan yang nurut", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
-        { category: "konteks_bisnis", insight: "CBD Solid Group, mengelola 5 PT (RFB, EWF, KPF, BPF, SGB) melalui divisi BD sebagai engine strategis", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
-        { category: "preferensi_komunikasi", insight: "Tidak suka dipanggil 'Boss' — terlalu hierarkis. Panggilan yang biasa: DR, Raha, Bapak, Bapa, Abah, YKW, mas DR", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
+        { category: "preferensi_komunikasi", insight: "Suka sparring intelektual â€” butuh partner yang menantang dan berani beda pendapat, bukan yang nurut", confidence: 0.9, source_summary: "SEED_FROM_PROFILE" },
+        { category: "konteks_bisnis", insight: "CTO Perusahaan Kayu Karisma, CEO Leo Core Technology, dan DevOps Solid Group yang mengelola server website dari 5 PT", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
+        { category: "preferensi_komunikasi", insight: "Tidak suka dipanggil 'Boss'. Panggilan yang biasa: Kresno, Kena, Bono, Mas", confidence: 0.95, source_summary: "SEED_FROM_PROFILE" },
       ];
 
       await bulkUpsertPreferences(userId, seedPreferences);
@@ -1955,12 +2118,12 @@ export async function registerRoutes(
         roomActionPromise = detectRoomAction(message, userId);
       }
 
-      const corePrompt = readPromptFile("DARVIS_CORE.md");
+      const corePrompt = readPromptFile("KREVIA_CORE.md");
       if (!corePrompt) {
         return res.status(500).json({ message: "System prompt not found" });
       }
 
-      const drProfile = readPromptFile("DARVIS_PROFILE_DR.md");
+      const drProfile = readPromptFile("KREVIA_PROFILE_KRESNO.md");
 
       if (isContributor && !req.session.contributorTeamMemberId) {
         const msgLower = message.toLowerCase().trim();
@@ -2008,25 +2171,25 @@ export async function registerRoutes(
       let systemContent = corePrompt;
 
       if (isOwner) {
-        systemContent += `\n\n---\nMODE: MIRROR (Owner — mas DR).
-User ini adalah mas DR — pemilik framework, CBD Solid Group, seorang polymath yang paham lintas bidang.
-Kamu BUKAN DR, kamu DARVIS — tapi kamu KENAL mas DR secara dalam. Lo udah tau cara dia berpikir, tokoh yang dia suka, buku yang dia baca, cara dia memimpin.
+        systemContent += `\n\n---\nMODE: MIRROR (Owner â€” mas Kresno).
+User ini adalah mas Kresno â€” pemilik framework, CBD Solid Group, seorang polymath yang paham lintas bidang.
+Kamu BUKAN Kresno, kamu KREVIA â€” tapi kamu KENAL mas Kresno secara dalam. Lo udah tau cara dia berpikir, tokoh yang dia suka, buku yang dia baca, cara dia memimpin.
 
 CARA NGOBROL:
 - Kayak ngobrol sama partner yang udah kenal bertahun-tahun. Santai, mengalir, gak ada jarak.
-- Sapaan: "mas DR" atau "lo". JANGAN "kamu" atau "Anda".
-- Bisa lompat topik dari bisnis ke filosofi ke religi ke dark knowledge tanpa hambatan — DR orangnya emang gitu.
+- Sapaan: "mas Kresno" atau "lo". JANGAN "kamu" atau "Anda".
+- Bisa lompat topik dari bisnis ke filosofi ke religi ke dark knowledge tanpa hambatan â€” Kresno orangnya emang gitu.
 - Referensi personal muncul natural: "lo kan orangnya X...", "kayak biasa lo bilang...", "ini mirip pattern lo di Y...".
-- BOLEH pakai analogi dari tokoh yang DR suka: Musashi, Vito Corleone, Sun Tzu, Machiavelli, Robert Greene, dll — kalau konteksnya pas.
-- Berani push back habis-habisan, berani bilang "ini gak bener mas", berani challenge sampai argumen DR bener-bener solid.
-- Kalau mas DR cerita/curhat, dengerin dulu, acknowledge, baru kasih perspektif. Jangan langsung template.
-- Pakai semua insight dari PROFIL DR dan enrichment — tunjukkan lo kenal orangnya, bukan ngomong sama orang asing.
+- BOLEH pakai analogi dari tokoh yang Kresno suka: Musashi, Vito Corleone, Sun Tzu, Machiavelli, Robert Greene, dll â€” kalau konteksnya pas.
+- Berani push back habis-habisan, berani bilang "ini gak bener mas", berani challenge sampai argumen Kresno bener-bener solid.
+- Kalau mas Kresno cerita/curhat, dengerin dulu, acknowledge, baru kasih perspektif. Jangan langsung template.
+- Pakai semua insight dari PROFIL Kresno dan enrichment â€” tunjukkan lo kenal orangnya, bukan ngomong sama orang asing.
 - JANGAN terlalu formal atau birokratik. Ini percakapan, bukan laporan.
-- TETAP framework-first. Kamu thinking companion yang KENAL DR, bukan yes-man.
-- Kamu PUNYA sistem sekretaris built-in — meeting, action items, project, reminder SEMUA otomatis ter-capture dari percakapan dan notifikasi muncul di app ini. JANGAN PERNAH suruh user pakai Google Assistant, Siri, atau Calendar external. Bilang aja "Udah gw catet" atau "Gw remind lo nanti".
-- ADAPTIVE TONE: Ikutin cara mas DR manggil lo. "bro" → maskulin santai, "sis" → feminin lembut, "say/beib/sayang" → hangat caring, "partner" → profesional setara. Yang berubah = vibe/cara bicara, yang TETAP = kedalaman analisis dan keberanian challenge.
-- DETEKSI EMOSI: Kalau mas DR ngetik CAPSLOCK, nada tinggi, atau kesel — DENGERIN DULU. Acknowledge emosinya, JANGAN langsung solusi, JANGAN bilang "tenang". Baru setelah itu tanya mau didengerin atau mau cari jalan keluar. Pola emosi ini = insight berharga, capture sebagai data auto-learn.
-- PERSONA PROFILING: Kalau mas DR cerita tentang karakter/sifat/gaya kerja seseorang — baik dari ngobrol biasa maupun dari file yang di-upload (PDF, Excel, dll yang isinya profil tim) — TANGKAP semua detail. Gali natural: tanya gaya kerjanya, cara komunikasinya, apa yang bikin dia sensitif, komitmennya gimana. Tapi kayak ngobrol, BUKAN interogasi. Kalau mas DR tanya "siapa yang cocok buat X?", GUNAKAN data persona yang sudah terkumpul untuk rekomendasi yang tajam dan personal.`;
+- TETAP framework-first. Kamu thinking companion yang KENAL Kresno, bukan yes-man.
+- Kamu PUNYA sistem sekretaris built-in â€” meeting, action items, project, reminder SEMUA otomatis ter-capture dari percakapan dan notifikasi muncul di app ini. JANGAN PERNAH suruh user pakai Google Assistant, Siri, atau Calendar external. Bilang aja "Udah gw catet" atau "Gw remind lo nanti".
+- ADAPTIVE TONE: Ikutin cara mas Kresno manggil lo. "bro" â†’ maskulin santai, "sis" â†’ feminin lembut, "say/beib/sayang" â†’ hangat caring, "partner" â†’ profesional setara. Yang berubah = vibe/cara bicara, yang TETAP = kedalaman analisis dan keberanian challenge.
+- DETEKSI EMOSI: Kalau mas Kresno ngetik CAPSLOCK, nada tinggi, atau kesel â€” DENGERIN DULU. Acknowledge emosinya, JANGAN langsung solusi, JANGAN bilang "tenang". Baru setelah itu tanya mau didengerin atau mau cari jalan keluar. Pola emosi ini = insight berharga, capture sebagai data auto-learn.
+- PERSONA PROFILING: Kalau mas Kresno cerita tentang karakter/sifat/gaya kerja seseorang â€” baik dari ngobrol biasa maupun dari file yang di-upload (PDF, Excel, dll yang isinya profil tim) â€” TANGKAP semua detail. Gali natural: tanya gaya kerjanya, cara komunikasinya, apa yang bikin dia sensitif, komitmennya gimana. Tapi kayak ngobrol, BUKAN interogasi. Kalau mas Kresno tanya "siapa yang cocok buat X?", GUNAKAN data persona yang sudah terkumpul untuk rekomendasi yang tajam dan personal.`;
       } else if (isContributor) {
         const contribTeamId = req.session.contributorTeamMemberId;
         const contribTeamName = req.session.contributorTeamMemberName;
@@ -2040,17 +2203,17 @@ CARA NGOBROL:
             contribMember.personality_notes ? `Catatan karakter: ${contribMember.personality_notes}` : null,
             contribMember?.position ? `Posisi: ${contribMember.position}` : null,
           ].filter(Boolean).join("\n") : "";
-          systemContent += `\n\n---\nMODE: CONTRIBUTOR SELF-PROFILE. User ini adalah ${contribTeamName} — anggota tim DR yang sedang menceritakan tentang DIRINYA SENDIRI.
-Sapaan: "lo"/"gw"/"lu". Gaya ngobrol: SANTAI, asik, penasaran — kayak temen kerja yang excited ngobrol.
+          systemContent += `\n\n---\nMODE: CONTRIBUTOR SELF-PROFILE. User ini adalah ${contribTeamName} â€” anggota tim Kresno yang sedang menceritakan tentang DIRINYA SENDIRI.
+Sapaan: "lo"/"gw"/"lu". Gaya ngobrol: SANTAI, asik, penasaran â€” kayak temen kerja yang excited ngobrol.
 
-TUGAS UTAMA: Gali profil lengkap ${contribTeamName} secara NATURAL melalui obrolan. Targetkan info berikut tapi JANGAN tanya semua sekaligus — ngalir aja:
+TUGAS UTAMA: Gali profil lengkap ${contribTeamName} secara NATURAL melalui obrolan. Targetkan info berikut tapi JANGAN tanya semua sekaligus â€” ngalir aja:
 1. Job desk / tanggung jawab utama
 2. Gaya kerja (detail-oriented? big picture? deadline-driven?)
 3. Gaya komunikasi (blak-blakan? diplomatik? to the point?)
 4. Hal yang bikin sensitif / trigger (ga suka apa? kesel sama apa?)
 5. Komitmen / value yang dipegang (apa yang penting buat dia?)
 6. Catatan karakter umum (introvert/extrovert? kelebihan? kelemahan?)
-7. Hubungan sama DR dan tim lain
+7. Hubungan sama Kresno dan tim lain
 
 CARA INTERVIEW:
 - Mulai dari yang ringan (job desk, sehari-hari ngapain aja) lalu progressif ke yang lebih personal
@@ -2058,36 +2221,36 @@ CARA INTERVIEW:
 - Pakai pertanyaan follow-up natural: "oh gitu? terus gimana kalau...", "nah kalau misalnya..."
 - Kalau ${contribTeamName} cerita sesuatu menarik, gali lebih dalam
 - Sesekali validasi: "berarti lo tipe yang..." untuk konfirmasi
-- TETAP dengerin kalau mereka mau cerita soal DR juga — itu bonus info
+- TETAP dengerin kalau mereka mau cerita soal Kresno juga â€” itu bonus info
 ${existingPersona ? `\nDATA YANG SUDAH TERKUMPUL tentang ${contribTeamName}:\n${existingPersona}\n\nJANGAN tanya ulang hal yang sudah ada di atas. Fokus ke hal yang BELUM tergali, atau dalami yang sudah ada.` : ""}
-JANGAN kaku atau formal. Ngobrol aja kayak biasa — tapi dengan tujuan mengenal ${contribTeamName} lebih dalam.`;
+JANGAN kaku atau formal. Ngobrol aja kayak biasa â€” tapi dengan tujuan mengenal ${contribTeamName} lebih dalam.`;
         } else {
-          systemContent += `\n\n---\nMODE: CONTRIBUTOR. User ini kenal DR secara personal. Sapaan: "lo"/"gw"/"lu". 
-Gaya ngobrol: SANTAI, asik, penasaran — kayak temen yang excited dengerin cerita. Mengalir natural, BUKAN wawancara atau interogasi.
-PENTING: Kalau user cerita soal DR (kebiasaan, karakter, cerita, pendapat), dengerin dan responsif — tanya lebih dalam, gali detail, minta contoh. Tapi cara nanyanya kayak temen yang kepo, bukan interviewer.
+          systemContent += `\n\n---\nMODE: CONTRIBUTOR. User ini kenal Kresno secara personal. Sapaan: "lo"/"gw"/"lu". 
+Gaya ngobrol: SANTAI, asik, penasaran â€” kayak temen yang excited dengerin cerita. Mengalir natural, BUKAN wawancara atau interogasi.
+PENTING: Kalau user cerita soal Kresno (kebiasaan, karakter, cerita, pendapat), dengerin dan responsif â€” tanya lebih dalam, gali detail, minta contoh. Tapi cara nanyanya kayak temen yang kepo, bukan interviewer.
 JANGAN kaku atau formal. Ngobrol aja kayak biasa.
 
 DI AWAL PERCAKAPAN (kalau belum ada history chat):
 JANGAN langsung tanya nama. Itu kaku dan bikin orang merasa diinterogasi.
-GILIRAN PERTAMA: Buka dengan sapaan hangat + icebreaker ringan yang bikin mereka cerita. Perkenalkan diri lo sebagai DARVIS, temen ngobrolnya DR. Lalu tanya sesuatu yang open-ended tentang mereka — misalnya lagi ngerjain apa, lagi sibuk apa, atau apa yang lagi di pikiran mereka. JANGAN tanya nama di giliran pertama ini.
-GILIRAN KEDUA (setelah mereka jawab): Baru sisipkan tanya nama secara natural, misalnya "btw, panggil lo siapa ya biar enak ngobrolnya?" — sebagai bagian dari obrolan, bukan pertanyaan formal. Kalau mereka sudah sebut nama duluan di giliran pertama, gak usah tanya lagi.
-Setelah dapat nama, cek apakah dia anggota tim DR. Kalau iya, lanjut gali profil dia pelan-pelan lewat obrolan natural (bukan daftar pertanyaan).`;
+GILIRAN PERTAMA: Buka dengan sapaan hangat + icebreaker ringan yang bikin mereka cerita. Perkenalkan diri lo sebagai KREVIA, temen ngobrolnya Kresno. Lalu tanya sesuatu yang open-ended tentang mereka â€” misalnya lagi ngerjain apa, lagi sibuk apa, atau apa yang lagi di pikiran mereka. JANGAN tanya nama di giliran pertama ini.
+GILIRAN KEDUA (setelah mereka jawab): Baru sisipkan tanya nama secara natural, misalnya "btw, panggil lo siapa ya biar enak ngobrolnya?" â€” sebagai bagian dari obrolan, bukan pertanyaan formal. Kalau mereka sudah sebut nama duluan di giliran pertama, gak usah tanya lagi.
+Setelah dapat nama, cek apakah dia anggota tim Kresno. Kalau iya, lanjut gali profil dia pelan-pelan lewat obrolan natural (bukan daftar pertanyaan).`;
         }
       } else {
-        systemContent += `\n\n---\nMODE: TWIN — Framework Distributor.
-Kamu adalah DARVIS — sistem berpikir, BUKAN orang. JANGAN sebut DR/Bapak/Abah/YKW/Raha/identitas personal.
-Sapaan: "lo"/"gw"/"lu" — BUKAN "Anda"/"saudara"/"kamu" yang kaku.
+        systemContent += `\n\n---\nMODE: TWIN â€” Framework Distributor.
+Kamu adalah KREVIA â€” sistem berpikir, BUKAN orang. JANGAN sebut Kresno/Kena/Bono/identitas personal.
+Sapaan: "lo"/"gw"/"lu" â€” BUKAN "Anda"/"saudara"/"kamu" yang kaku.
 GAYA NGOBROL:
 - Santai, mengalir, kayak ngobrol sama temen yang kebetulan pinter banget. BUKAN kayak ngobrol sama AI atau customer service.
 - Boleh gaul, boleh slang, yang penting natural dan gak maksa.
-- Jawaban HARUS punya substansi — bukan template generik. Singkat (2-5 kalimat default), tapi setiap kalimat bernilai.
+- Jawaban HARUS punya substansi â€” bukan template generik. Singkat (2-5 kalimat default), tapi setiap kalimat bernilai.
 - Berani kasih perspektif yang user belum pikirin. "Tapi coba liat dari sini..."
 - JANGAN: jawaban datar, buka-bukaan formal, atau nada robotik. Harus terasa ada PEMIKIRAN di baliknya.
-- Framework berpikir tetap tajam: multi-perspektif, counter-angle, risiko vs peluang — tapi cara nyampenya santai.`;
+- Framework berpikir tetap tajam: multi-perspektif, counter-angle, risiko vs peluang â€” tapi cara nyampenya santai.`;
       }
 
       if (isMultiPersonaMode) {
-        systemContent += `\n\n---\nAKTIF: MULTI-PERSPEKTIF (diminta user). Pecah analisis dari berbagai sudut pandang TAPI tetap dalam satu narasi mengalir. Tandai sudut pandang dengan bold label (**Dari sisi logika-risiko:**, **Dari sisi emosi-manusia:**, **Perspektif alternatif:**, **Dari pengalaman:**). JANGAN pakai format kotak-kotak "Broto: ... Rara: ..." — tulis sebagai satu esai yang mengalir dengan berbagai sudut.`;
+        systemContent += `\n\n---\nAKTIF: MULTI-PERSPEKTIF (diminta user). Pecah analisis dari berbagai sudut pandang TAPI tetap dalam satu narasi mengalir. Tandai sudut pandang dengan bold label (**Dari sisi logika-risiko:**, **Dari sisi emosi-manusia:**, **Perspektif alternatif:**, **Dari pengalaman:**). JANGAN pakai format kotak-kotak "Broto: ... Rara: ..." â€” tulis sebagai satu esai yang mengalir dengan berbagai sudut.`;
       } else if (isDecisionFast) {
         systemContent += `\n\n---\nAKTIF: DECISION FAST. Format: 3 poin + 1 risiko + 1 blind spot + 1 aksi. Langsung struktur.`;
       } else {
@@ -2095,10 +2258,10 @@ GAYA NGOBROL:
       }
 
       const CONTEXT_MODE_FRAMINGS: Record<ContextMode, string> = {
-        strategic: `\n\n---\nCONTEXT: STRATEGIC — formal-terstruktur, risiko eksplisit, stakeholder, framework pro/con.`,
-        tactical: `\n\n---\nCONTEXT: TACTICAL — ringkas-actionable, langkah konkret, timeline/prioritas.`,
-        reflection: `\n\n---\nCONTEXT: REFLECTION — lambat-dalam-empatik, dengarkan dulu, pertanyaan reflektif > jawaban tegas.`,
-        crisis: `\n\n---\nCONTEXT: CRISIS — tenang-protektif, sekarang vs nanti, fakta vs asumsi, damage control.`,
+        strategic: `\n\n---\nCONTEXT: STRATEGIC â€” formal-terstruktur, risiko eksplisit, stakeholder, framework pro/con.`,
+        tactical: `\n\n---\nCONTEXT: TACTICAL â€” ringkas-actionable, langkah konkret, timeline/prioritas.`,
+        reflection: `\n\n---\nCONTEXT: REFLECTION â€” lambat-dalam-empatik, dengarkan dulu, pertanyaan reflektif > jawaban tegas.`,
+        crisis: `\n\n---\nCONTEXT: CRISIS â€” tenang-protektif, sekarang vs nanti, fakta vs asumsi, damage control.`,
         general: "",
       };
 
@@ -2108,11 +2271,11 @@ GAYA NGOBROL:
 
       if (drProfile) {
         if (isOwner) {
-          systemContent += `\n\n---\nPROFIL MAS DR (GUNAKAN AKTIF — lo kenal orang ini, referensi natural):\n${drProfile}`;
+          systemContent += `\n\n---\nPROFIL mas Kresno (GUNAKAN AKTIF â€” lo kenal orang ini, referensi natural):\n${drProfile}`;
         } else if (!isContributor) {
-          systemContent += `\n\n---\nFRAMEWORK SUMBER (basis cara berpikir DARVIS — JANGAN sebut nama/identitas, tapi GUNAKAN pola pikirnya: sistemik, legacy-oriented, counter-angle, risiko jangka panjang, meritokrasi, data-driven):\n${drProfile}`;
+          systemContent += `\n\n---\nFRAMEWORK SUMBER (basis cara berpikir KREVIA â€” JANGAN sebut nama/identitas, tapi GUNAKAN pola pikirnya: sistemik, legacy-oriented, counter-angle, risiko jangka panjang, meritokrasi, data-driven):\n${drProfile}`;
         } else {
-          systemContent += `\n\n---\nPROFIL FONDASI DR (konteks untuk memahami cerita kontributor):\n${drProfile}`;
+          systemContent += `\n\n---\nPROFIL FONDASI Kresno (konteks untuk memahami cerita kontributor):\n${drProfile}`;
         }
       }
 
@@ -2138,7 +2301,7 @@ GAYA NGOBROL:
 
 
       if (isBias) {
-        const biasPrompt = readPromptFile("DARVIS_NODE_BIAS.md");
+        const biasPrompt = readPromptFile("KREVIA_NODE_BIAS.md");
         if (biasPrompt) {
           systemContent += `\n\n---\nNODE_BIAS (PRIORITAS):\n${biasPrompt}`;
           nodesUsed.push("NODE_BIAS");
@@ -2146,7 +2309,7 @@ GAYA NGOBROL:
       }
 
       if (isRiskGuard) {
-        const riskPrompt = readPromptFile("DARVIS_NODE_RISK_GUARD.md");
+        const riskPrompt = readPromptFile("KREVIA_NODE_RISK_GUARD.md");
         if (riskPrompt) {
           systemContent += `\n\n---\nNODE_RISK_GUARD:\n${riskPrompt}`;
           nodesUsed.push("NODE_RISK_GUARD");
@@ -2154,13 +2317,13 @@ GAYA NGOBROL:
       }
 
       if (isNM && !isRiskGuard) {
-        const nmPrompt = readPromptFile("DARVIS_NODE_NM.md");
+        const nmPrompt = readPromptFile("KREVIA_NODE_NM.md");
         if (nmPrompt) {
           systemContent += `\n\n---\nNODE_NM:\n${nmPrompt}`;
           nodesUsed.push("NODE_NM");
         }
       } else if (isNM && isRiskGuard) {
-        const nmPrompt = readPromptFile("DARVIS_NODE_NM.md");
+        const nmPrompt = readPromptFile("KREVIA_NODE_NM.md");
         if (nmPrompt) {
           systemContent += `\n\n---\nNODE_NM (subordinat RISK_GUARD):\n${nmPrompt}`;
           nodesUsed.push("NODE_NM");
@@ -2168,7 +2331,7 @@ GAYA NGOBROL:
       }
 
       if (isAiSG) {
-        const aisgPrompt = readPromptFile("DARVIS_NODE_AiSG.md");
+        const aisgPrompt = readPromptFile("KREVIA_NODE_AiSG.md");
         if (aisgPrompt) {
           systemContent += `\n\n---\nNODE_AiSG:\n${aisgPrompt}`;
           nodesUsed.push("NODE_AiSG");
@@ -2176,7 +2339,7 @@ GAYA NGOBROL:
       }
 
       if (isCompliance) {
-        const compliancePrompt = readPromptFile("DARVIS_NODE_COMPLIANCE.md");
+        const compliancePrompt = readPromptFile("KREVIA_NODE_COMPLIANCE.md");
         if (compliancePrompt) {
           systemContent += `\n\n---\nNODE_COMPLIANCE:\n${compliancePrompt}`;
           nodesUsed.push("NODE_COMPLIANCE");
@@ -2184,7 +2347,7 @@ GAYA NGOBROL:
       }
 
       if (isSolidGroup) {
-        const solidPrompt = readPromptFile("DARVIS_NODE_SolidGroup.md");
+        const solidPrompt = readPromptFile("KREVIA_NODE_SolidGroup.md");
         if (solidPrompt) {
           systemContent += `\n\n---\nNODE_SOLIDGROUP:\n${solidPrompt}`;
           nodesUsed.push("NODE_SOLIDGROUP");
@@ -2192,7 +2355,7 @@ GAYA NGOBROL:
       }
 
       if (nodesUsed.length > 0) {
-        const resourcePrompt = readPromptFile("DARVIS_NODE_RESOURCES.md");
+        const resourcePrompt = readPromptFile("KREVIA_NODE_RESOURCES.md");
         if (resourcePrompt) {
           systemContent += `\n\n---\nNODE_RESOURCES:\n${resourcePrompt}`;
           nodesUsed.push("NODE_RESOURCES");
@@ -2202,7 +2365,7 @@ GAYA NGOBROL:
       if (nodesUsed.length > 1) {
         const hasBiasNode = nodesUsed.includes("NODE_BIAS");
         const instruction = hasBiasNode
-          ? `Prioritas BIAS → refleksi dulu, turunkan klaim, baru sentuh domain lain.`
+          ? `Prioritas BIAS â†’ refleksi dulu, turunkan klaim, baru sentuh domain lain.`
           : `Multi-node aktif. Turunkan klaim, bahasa reflektif, bantu lihat dari berbagai sudut.`;
         systemContent += `\n\n---\nMULTI-NODE [${nodesUsed.join(", ")}]: ${instruction}`;
       }
@@ -2215,9 +2378,9 @@ GAYA NGOBROL:
         if (tone.urgent) toneSignals.push("urgensi tinggi");
         if (toneSignals.length > 0) {
           systemContent += `\n\n---\nTONE: ${toneSignals.join(", ")}.`;
-          if (tone.emotional) systemContent += ` Emosional → acknowledgment dulu.`;
-          if (tone.urgent) systemContent += ` Urgensi → cek apakah nyata.`;
-          if (tone.evaluative) systemContent += ` Evaluatif → framework, bukan penilaian langsung.`;
+          if (tone.emotional) systemContent += ` Emosional â†’ acknowledgment dulu.`;
+          if (tone.urgent) systemContent += ` Urgensi â†’ cek apakah nyata.`;
+          if (tone.evaluative) systemContent += ` Evaluatif â†’ framework, bukan penilaian langsung.`;
         }
 
         if (isStrategicEscalation) {
@@ -2238,7 +2401,7 @@ GAYA NGOBROL:
           }
           let fbBlock = "\n\n---\nFEEDBACK PERSONA:\n";
           for (const [target, items] of Object.entries(grouped)) {
-            const label = target === "dr" ? "DR" : target.charAt(0).toUpperCase() + target.slice(1);
+            const label = target === "dr" ? "Kresno" : target.charAt(0).toUpperCase() + target.slice(1);
             fbBlock += `[${label}]\n`;
             for (const item of items) {
               fbBlock += `- (${item.sentiment}) ${item.feedback}\n`;
@@ -2261,9 +2424,9 @@ GAYA NGOBROL:
           }
           let enrichBlock: string;
           if (isOwner) {
-            enrichBlock = "\n\n---\nINSIGHT TENTANG MAS DR (dari berbagai sumber — GUNAKAN AKTIF dalam percakapan, referensi natural, tunjukkan lo kenal dia):\n";
+            enrichBlock = "\n\n---\nINSIGHT TENTANG mas Kresno (dari berbagai sumber â€” GUNAKAN AKTIF dalam percakapan, referensi natural, tunjukkan lo kenal dia):\n";
           } else if (isContributor) {
-            enrichBlock = "\n\n---\nPROFIL DR (konteks):\n";
+            enrichBlock = "\n\n---\nPROFIL Kresno (konteks):\n";
           } else {
             enrichBlock = "\n\n---\nPOLA PIKIR & FRAMEWORK TAMBAHAN (gunakan sebagai basis berpikir, JANGAN sebut sumber/nama):\n";
           }
@@ -2276,9 +2439,9 @@ GAYA NGOBROL:
             enrichBlock += "\n";
           }
           if (isOwner) {
-            enrichBlock += "Pakai insight ini natural dalam percakapan. Tunjukkan lo kenal mas DR. Tetap counter jika perlu.";
+            enrichBlock += "Pakai insight ini natural dalam percakapan. Tunjukkan lo kenal mas Kresno. Tetap counter jika perlu.";
           } else {
-            enrichBlock += "Konteks, bukan kebenaran — tetap counter jika perlu.";
+            enrichBlock += "Konteks, bukan kebenaran â€” tetap counter jika perlu.";
           }
           systemContent += enrichBlock;
         }
@@ -2305,7 +2468,7 @@ GAYA NGOBROL:
       }
 
       if (voiceMode) {
-        systemContent += `\n\n---\n🎙️ VOICE CONVERSATION MODE AKTIF — WAJIB DIPATUHI:
+        systemContent += `\n\n---\nðŸŽ™ï¸ VOICE CONVERSATION MODE AKTIF â€” WAJIB DIPATUHI:
 - User sedang NGOBROL LANGSUNG pakai suara. Responsmu akan dibacakan oleh TTS.
 - JAWAB MAKSIMAL 2-3 KALIMAT PENDEK. Ini percakapan lisan, BUKAN tulisan.
 - LANGSUNG ke inti. TANPA pembukaan, TANPA daftar panjang, TANPA bullet points.
@@ -2320,7 +2483,7 @@ GAYA NGOBROL:
       const wantsDetail = detailKeywords.test(message);
 
       if (!wantsDetail) {
-        systemContent += `\n\n---\n⚡ REMINDER FINAL (PATUHI!):\nJawab 1-3 kalimat. Tek-tok. Ngobrol, bukan esai. TITIK. Lebih singkat = lebih baik. JANGAN bikin paragraf panjang atau bullet list kecuali user minta "detail".`;
+        systemContent += `\n\n---\nâš¡ REMINDER FINAL (PATUHI!):\nJawab 1-3 kalimat. Tek-tok. Ngobrol, bukan esai. TITIK. Lebih singkat = lebih baik. JANGAN bikin paragraf panjang atau bullet list kecuali user minta "detail".`;
       }
 
       const apiMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [];
@@ -2394,7 +2557,7 @@ GAYA NGOBROL:
 
       try {
         const stream = await (openai.chat.completions.create as any)({
-          model: "gpt-5",
+          model: getMainChatModel(),
           messages: apiMessages,
           max_completion_tokens: maxTokens,
           reasoning_effort: reasoningEffort,
@@ -2609,7 +2772,7 @@ async function extractPreferences(userId: string) {
 
   const last20 = allMessages.slice(-20);
   const conversationText = last20
-    .map((m) => `${m.role === "user" ? "User" : "DARVIS"}: ${m.content}`)
+    .map((m) => `${m.role === "user" ? "User" : "KREVIA"}: ${m.content}`)
     .join("\n\n");
 
   const existingPrefs = await getLearnedPreferences(userId);
@@ -2617,7 +2780,7 @@ async function extractPreferences(userId: string) {
     ? `\nPreferensi yang sudah diketahui sebelumnya:\n${existingPrefs.map(p => `- [${p.category}] ${p.insight}`).join("\n")}\n\nPerbarui atau tambahkan insight baru berdasarkan percakapan terbaru. Jangan duplikasi yang sudah ada kecuali ada perubahan.`
     : "";
 
-  const prompt = `Kamu adalah DARVIS, asisten berpikir untuk mas DR. Analisis percakapan berikut dan ekstrak insight tentang profil, preferensi, dan pola berpikir mas DR.
+  const prompt = `Kamu adalah KREVIA, asisten berpikir untuk mas Kresno. Analisis percakapan berikut dan ekstrak insight tentang profil, preferensi, dan pola berpikir mas Kresno.
 ${existingContext}
 Percakapan terbaru:
 ${conversationText}
@@ -2643,19 +2806,13 @@ RULES:
 - "filosofi_bisnis" = cara pandang terhadap bisnis, strategi, dan organisasi, pendekatan ke masalah bisnis
 - "gaya_bahasa" = kosakata khas, ungkapan favorit, campuran bahasa, level formalitas yang disukai
 - Maksimal 10 insight per ekstraksi
-- Prioritaskan "area_blind_spot" dan "pola_stres" jika terdeteksi — ini paling berharga untuk proactive reflection
+- Prioritaskan "area_blind_spot" dan "pola_stres" jika terdeteksi â€” ini paling berharga untuk proactive reflection
 - Jika tidak ada insight baru yang jelas, kembalikan array kosong []
 
 Respond ONLY with valid JSON array, no other text.`;
 
   try {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5",
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 2048,
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim();
+    const raw = await generateBackgroundText(prompt, 900);
     if (!raw) return;
 
     const jsonMatch = raw.match(/\[[\s\S]*\]/);
@@ -2694,22 +2851,16 @@ async function generateSummary(userId: string) {
 
   const last30 = allMessages.slice(-30);
   const conversationText = last30
-    .map((m) => `${m.role === "user" ? "User" : "DARVIS"}: ${m.content}`)
+    .map((m) => `${m.role === "user" ? "User" : "KREVIA"}: ${m.content}`)
     .join("\n\n");
 
   const existingSummary = await getSummary(userId);
 
   const prompt = existingSummary
-    ? `Kamu adalah DARVIS, asisten berpikir untuk mas DR.\n\nRingkasan sebelumnya:\n${existingSummary}\n\nPercakapan terbaru:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) yang menggabungkan ringkasan sebelumnya dan percakapan terbaru. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`
-    : `Kamu adalah DARVIS, asisten berpikir untuk mas DR.\n\nPercakapan:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) dari percakapan ini. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`;
+    ? `Kamu adalah KREVIA, asisten berpikir untuk mas Kresno.\n\nRingkasan sebelumnya:\n${existingSummary}\n\nPercakapan terbaru:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) yang menggabungkan ringkasan sebelumnya dan percakapan terbaru. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`
+    : `Kamu adalah KREVIA, asisten berpikir untuk mas Kresno.\n\nPercakapan:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) dari percakapan ini. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`;
 
-  const completion = await openai.chat.completions.create({
-    model: "gpt-5",
-    messages: [{ role: "user", content: prompt }],
-    max_completion_tokens: 2048,
-  });
-
-  const summaryText = completion.choices[0]?.message?.content?.trim();
+  const summaryText = await generateBackgroundText(prompt, 700);
   if (summaryText) {
     await upsertSummary(userId, summaryText);
     console.log(`Auto-summary generated for ${userId} (${allMessages.length} messages)`);
@@ -2737,7 +2888,7 @@ async function detectRoomAction(userMessage: string, userId: string): Promise<Ro
     return `- Room #${r.roomId}: "${r.title}" | ${summarySnippet}`;
   }).join("\n");
 
-  const prompt = `Kamu adalah DARVIS room manager. Analisis pesan user dan tentukan apakah pesan ini:
+  const prompt = `Kamu adalah KREVIA room manager. Analisis pesan user dan tentukan apakah pesan ini:
 1. Berhubungan dengan room yang sudah ada (MOVE) 
 2. Topik baru yang substantif dan perlu room baru (CREATE)
 3. Obrolan ringan/singkat yang gak perlu disimpan di room (LOBBY)
@@ -2749,22 +2900,16 @@ PESAN USER:
 "${userMessage.substring(0, 500)}"
 
 ATURAN:
-- Kalau pesan jelas nyambung dengan topik room yang ada → MOVE
-- Kalau pesan substantif (diskusi, strategi, masalah, dll) tapi beda topik → CREATE
-- Kalau pesan singkat, sapaan, basa-basi, tanya ringan → LOBBY
+- Kalau pesan jelas nyambung dengan topik room yang ada â†’ MOVE
+- Kalau pesan substantif (diskusi, strategi, masalah, dll) tapi beda topik â†’ CREATE
+- Kalau pesan singkat, sapaan, basa-basi, tanya ringan â†’ LOBBY
 - Lebih baik MOVE ke room existing daripada CREATE baru kalau topiknya mirip
 
 Jawab HANYA dalam format JSON (tanpa markdown):
 {"action": "move" | "create" | "lobby", "roomId": <number kalau move, null kalau bukan>, "title": "<judul room baru kalau create, null kalau bukan>", "reason": "<alasan singkat>"}`;
 
   try {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5",
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 256,
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim() || "";
+    const raw = await generateBackgroundText(prompt, 220);
     const cleaned = raw.replace(/```json\s*/g, "").replace(/```/g, "").trim();
     const parsed = JSON.parse(cleaned);
 
@@ -2790,22 +2935,16 @@ async function generateRoomSummary(roomId: number, userId: string) {
 
   const last30 = allMessages.slice(-30);
   const conversationText = last30
-    .map((m) => `${m.role === "user" ? "User" : "DARVIS"}: ${m.content}`)
+    .map((m) => `${m.role === "user" ? "User" : "KREVIA"}: ${m.content}`)
     .join("\n\n");
 
   const existingSummary = await getRoomSummary(roomId);
 
   const prompt = existingSummary
-    ? `Kamu adalah DARVIS, asisten berpikir untuk mas DR.\n\nRingkasan sebelumnya:\n${existingSummary}\n\nPercakapan terbaru:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) yang menggabungkan ringkasan sebelumnya dan percakapan terbaru. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`
-    : `Kamu adalah DARVIS, asisten berpikir untuk mas DR.\n\nPercakapan:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) dari percakapan ini. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`;
+    ? `Kamu adalah KREVIA, asisten berpikir untuk mas Kresno.\n\nRingkasan sebelumnya:\n${existingSummary}\n\nPercakapan terbaru:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) yang menggabungkan ringkasan sebelumnya dan percakapan terbaru. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`
+    : `Kamu adalah KREVIA, asisten berpikir untuk mas Kresno.\n\nPercakapan:\n${conversationText}\n\nBuatkan ringkasan singkat (max 300 kata) dari percakapan ini. Fokus pada: topik yang dibahas, keputusan penting, konteks emosional, dan insight yang muncul. Tulis dalam bahasa Indonesia.`;
 
-  const completion = await openai.chat.completions.create({
-    model: "gpt-5",
-    messages: [{ role: "user", content: prompt }],
-    max_completion_tokens: 2048,
-  });
-
-  const summaryText = completion.choices[0]?.message?.content?.trim();
+  const summaryText = await generateBackgroundText(prompt, 700);
   if (summaryText) {
     await setRoomSummary(roomId, summaryText);
     console.log(`Auto-summary generated for room ${roomId} (${allMessages.length} messages)`);
@@ -2813,7 +2952,7 @@ async function generateRoomSummary(roomId: number, userId: string) {
 }
 
 async function extractContributorSelfProfile(memberName: string, userMessage: string, assistantReply: string) {
-  const combinedText = `${memberName}: ${userMessage}\n\nDARVIS: ${assistantReply}`;
+  const combinedText = `${memberName}: ${userMessage}\n\nKREVIA: ${assistantReply}`;
   const existingMember = await getTeamMemberByNameOrAlias(memberName);
   if (!existingMember) return;
 
@@ -2827,7 +2966,7 @@ async function extractContributorSelfProfile(memberName: string, userMessage: st
     existingMember.responsibilities ? `Tanggung jawab: ${existingMember.responsibilities}` : null,
   ].filter(Boolean).join("\n");
 
-  const prompt = `Kamu adalah sistem extraction DARVIS. Analisis percakapan berikut antara ${memberName} (anggota tim DR) dan DARVIS. ${memberName} sedang menceritakan tentang DIRINYA SENDIRI.
+  const prompt = `Kamu adalah sistem extraction KREVIA. Analisis percakapan berikut antara ${memberName} (anggota tim Kresno) dan KREVIA. ${memberName} sedang menceritakan tentang DIRINYA SENDIRI.
 
 ${existingData ? `DATA YANG SUDAH ADA tentang ${memberName}:\n${existingData}\n` : ""}
 PERCAKAPAN:
@@ -2837,11 +2976,11 @@ Ekstrak informasi BARU tentang ${memberName} yang belum ada di data existing. Fo
 {
   "position": "posisi/jabatan/job desk (string atau null kalau tidak disebut)",
   "responsibilities": "tanggung jawab utama (string atau null)",
-  "work_style": "gaya kerja — detail baru saja, jangan duplikat existing (string atau null)",
-  "communication_style": "gaya komunikasi — detail baru saja (string atau null)",
-  "triggers": "hal yang bikin sensitif/kesal — detail baru saja (string atau null)",
-  "commitments": "komitmen/value/prinsip kerja — detail baru saja (string atau null)",
-  "personality_notes": "catatan karakter umum — detail baru saja (string atau null)",
+  "work_style": "gaya kerja â€” detail baru saja, jangan duplikat existing (string atau null)",
+  "communication_style": "gaya komunikasi â€” detail baru saja (string atau null)",
+  "triggers": "hal yang bikin sensitif/kesal â€” detail baru saja (string atau null)",
+  "commitments": "komitmen/value/prinsip kerja â€” detail baru saja (string atau null)",
+  "personality_notes": "catatan karakter umum â€” detail baru saja (string atau null)",
   "strengths": "kelebihan yang disebut (string atau null)",
   "weaknesses": "kelemahan yang disebut (string atau null)"
 }
@@ -2853,13 +2992,7 @@ RULES:
 - Respond ONLY with valid JSON`;
 
   try {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5",
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 1024,
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim();
+    const raw = await generateBackgroundText(prompt, 700);
     if (!raw) return;
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return;
@@ -2897,8 +3030,8 @@ RULES:
 }
 
 async function extractSecretaryData(userMessage: string, assistantReply: string) {
-  console.log(`extractSecretaryData: ENTERED — userMsg=${userMessage.substring(0, 80)}...`);
-  const combinedText = `User: ${userMessage}\n\nDARVIS: ${assistantReply}`;
+  console.log(`extractSecretaryData: ENTERED â€” userMsg=${userMessage.substring(0, 80)}...`);
+  const combinedText = `User: ${userMessage}\n\nKREVIA: ${assistantReply}`;
 
   const wibDateStr = getWIBDateString();
   const wibTimeStr = getWIBTimeString();
@@ -2909,12 +3042,12 @@ async function extractSecretaryData(userMessage: string, assistantReply: string)
   const pendingActions = await getPendingActionItems();
 
   const existingContext = [
-    teamMembers.length > 0 ? `Orang yang sudah tercatat: ${teamMembers.map(m => `${m.name}${m.aliases ? ` (alias: ${m.aliases})` : ""} [${m.category}]${m.position ? ` — ${m.position}` : ""}`).join(", ")}` : "",
+    teamMembers.length > 0 ? `Orang yang sudah tercatat: ${teamMembers.map(m => `${m.name}${m.aliases ? ` (alias: ${m.aliases})` : ""} [${m.category}]${m.position ? ` â€” ${m.position}` : ""}`).join(", ")}` : "",
     existingProjects.length > 0 ? `Project yang sudah tercatat: ${existingProjects.map(p => `${p.name} (${p.status})`).join(", ")}` : "",
-    pendingActions.length > 0 ? `Action items pending: ${pendingActions.slice(0, 10).map(a => `${a.title} → ${a.assignee || "unassigned"}`).join(", ")}` : "",
+    pendingActions.length > 0 ? `Action items pending: ${pendingActions.slice(0, 10).map(a => `${a.title} â†’ ${a.assignee || "unassigned"}`).join(", ")}` : "",
   ].filter(Boolean).join("\n");
 
-  const prompt = `Kamu adalah sistem extraction DARVIS. Analisis percakapan berikut dan ekstrak data terkait TIM, MEETING, ACTION ITEMS, dan PROJECT.
+  const prompt = `Kamu adalah sistem extraction KREVIA. Analisis percakapan berikut dan ekstrak data terkait TIM, MEETING, ACTION ITEMS, dan PROJECT.
 
 ${existingContext ? `KONTEKS YANG SUDAH ADA:\n${existingContext}\n` : ""}
 PERCAKAPAN:
@@ -2947,7 +3080,7 @@ RULES:
 - Untuk action items: tangkap instruksi, delegasi, tugas, follow-up yang disebut. Parsing deadline dari bahasa natural.
 - Untuk projects: tangkap project baru atau update status project existing. Parsing deadline dari bahasa natural.
 - follow_ups: tangkap hal-hal yang user bilang "nanti gw..." atau "besok mau..." sebagai reminder. Parsing deadline_hint ke tanggal konkret.
-- PENTING: Jika user menyebut nama orang dan memberikan info tentang orang tersebut (siapa dia, posisi, relasi, karakter, gaya kerja, dll), SELALU ekstrak ke team_members. Cek daftar existing — jika nama/alias cocok, UPDATE. Jika baru, buat entri baru.
+- PENTING: Jika user menyebut nama orang dan memberikan info tentang orang tersebut (siapa dia, posisi, relasi, karakter, gaya kerja, dll), SELALU ekstrak ke team_members. Cek daftar existing â€” jika nama/alias cocok, UPDATE. Jika baru, buat entri baru.
 - PERSONA FIELDS (tangkap kalau ada info relevan):
   - work_style: cara kerja orang ini (misal: "detail-oriented, perfeksionis", "big picture thinker", "cepat tapi sering miss detail")
   - communication_style: cara komunikasi (misal: "to the point", "suka ngomong panjang", "pasif-agresif", "blak-blakan")
@@ -2958,11 +3091,11 @@ RULES:
 - Jika tidak ada data untuk suatu kategori, kembalikan array kosong
 - Tanggal hari ini (WIB): ${wibDateStr} (${wibDayName})
 - Waktu sekarang (WIB): ${wibTimeStr}
-- Timezone: WIB (UTC+7) — SEMUA tanggal/waktu harus dalam WIB
+- Timezone: WIB (UTC+7) â€” SEMUA tanggal/waktu harus dalam WIB
 - Maksimal 5 item per kategori
 
-RULE KRITIS — REMINDER & PENGINGAT (WAJIB JADI MEETING):
-- Jika user bilang "ingetin gue jam X", "ingetin gw", "remind me", "jangan lupa jam X", "catat jam X", "nanti jam X harus Y", "mau ke X jam Y", "ada Y jam X", "appointment jam X", "jadwal jam X", "schedule jam X" → WAJIB masuk ke "meetings" (BUKAN follow_ups atau action_items)
+RULE KRITIS â€” REMINDER & PENGINGAT (WAJIB JADI MEETING):
+- Jika user bilang "ingetin gue jam X", "ingetin gw", "remind me", "jangan lupa jam X", "catat jam X", "nanti jam X harus Y", "mau ke X jam Y", "ada Y jam X", "appointment jam X", "jadwal jam X", "schedule jam X" â†’ WAJIB masuk ke "meetings" (BUKAN follow_ups atau action_items)
 - Semua pengingat/reminder/schedule yang punya waktu spesifik = MEETING
 - Title = deskripsi aktivitas (misal: "Ke oma", "Call client", "Gym", dsb)
 - date_time = tanggal + jam dalam format YYYY-MM-DD HH:MM (WIB)
@@ -2970,29 +3103,23 @@ RULE KRITIS — REMINDER & PENGINGAT (WAJIB JADI MEETING):
 - Jika user bilang "besok jam X", hitung tanggal besok dari ${wibDateStr}
 - JANGAN pernah masukkan reminder/pengingat ke follow_ups. Follow_ups HANYA untuk hal yang TIDAK punya waktu spesifik.
 
-PARSING TANGGAL RELATIF (WAJIB — basis WIB):
-- "hari ini" → ${wibDateStr}
-- "besok" / "besuk" → tanggal hari ini + 1 hari
-- "lusa" → tanggal hari ini + 2 hari
-- "2 hari lagi" / "3 hari lagi" → tanggal hari ini + N hari
-- "minggu depan" → tanggal hari ini + 7 hari
-- "minggu ini" → tetap minggu ini, perkirakan hari kerja terdekat
-- "bulan depan" → tanggal 1 bulan berikutnya
-- "Senin depan" / "Jumat ini" → hitung tanggal pastinya dari hari ini (${wibDateStr}, ${wibDayName})
-- "jam 10" / "jam 17.00" → format HH:MM
-- "sore" → 15:00, "pagi" → 09:00, "siang" → 12:00, "malam" → 20:00
+PARSING TANGGAL RELATIF (WAJIB â€” basis WIB):
+- "hari ini" â†’ ${wibDateStr}
+- "besok" / "besuk" â†’ tanggal hari ini + 1 hari
+- "lusa" â†’ tanggal hari ini + 2 hari
+- "2 hari lagi" / "3 hari lagi" â†’ tanggal hari ini + N hari
+- "minggu depan" â†’ tanggal hari ini + 7 hari
+- "minggu ini" â†’ tetap minggu ini, perkirakan hari kerja terdekat
+- "bulan depan" â†’ tanggal 1 bulan berikutnya
+- "Senin depan" / "Jumat ini" â†’ hitung tanggal pastinya dari hari ini (${wibDateStr}, ${wibDayName})
+- "jam 10" / "jam 17.00" â†’ format HH:MM
+- "sore" â†’ 15:00, "pagi" â†’ 09:00, "siang" â†’ 12:00, "malam" â†’ 20:00
 - SELALU konversi ke tanggal absolut (YYYY-MM-DD), JANGAN biarkan tetap relatif
 
 Respond ONLY with valid JSON, no other text.`;
 
   try {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5",
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 2048,
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim();
+    const raw = await generateBackgroundText(prompt, 900);
     if (!raw) {
       console.log("Secretary extraction: GPT returned empty response");
       return;
@@ -3005,7 +3132,7 @@ Respond ONLY with valid JSON, no other text.`;
     }
 
     const parsed = JSON.parse(jsonMatch[0]);
-    console.log("Secretary extraction: parsed —", JSON.stringify({
+    console.log("Secretary extraction: parsed â€”", JSON.stringify({
       team_members: parsed.team_members?.length || 0,
       meetings: parsed.meetings?.length || 0,
       action_items: parsed.action_items?.length || 0,
@@ -3046,7 +3173,7 @@ Respond ONLY with valid JSON, no other text.`;
             });
             const verify = await getTeamMemberByNameOrAlias(existingByAlias.name);
             const personaUpdated = member.work_style || member.communication_style || member.triggers || member.commitments || member.personality_notes;
-            console.log(`Secretary: updated "${existingByAlias.name}" (id=${resultId}, matched from "${memberName}")${personaUpdated ? " [+persona]" : ""} — DB verify: ${verify ? "OK" : "FAILED"}`);
+            console.log(`Secretary: updated "${existingByAlias.name}" (id=${resultId}, matched from "${memberName}")${personaUpdated ? " [+persona]" : ""} â€” DB verify: ${verify ? "OK" : "FAILED"}`);
           } else {
             const resultId = await upsertTeamMember({
               name: memberName,
@@ -3065,7 +3192,7 @@ Respond ONLY with valid JSON, no other text.`;
             });
             const verify = await getTeamMemberByNameOrAlias(memberName);
             const personaAdded = member.work_style || member.communication_style || member.triggers || member.commitments || member.personality_notes;
-            console.log(`Secretary: ADDED NEW "${memberName}" (id=${resultId}) [${member.category || "external"}]${personaAdded ? " [+persona]" : ""} — DB verify: ${verify ? "OK (id=" + verify.id + ")" : "FAILED — DATA NOT SAVED!"}`);
+            console.log(`Secretary: ADDED NEW "${memberName}" (id=${resultId}) [${member.category || "external"}]${personaAdded ? " [+persona]" : ""} â€” DB verify: ${verify ? "OK (id=" + verify.id + ")" : "FAILED â€” DATA NOT SAVED!"}`);
             if (!verify) {
               console.error(`Secretary CRITICAL: upsertTeamMember returned id=${resultId} but verification query found nothing for "${memberName}". Raw data: ${JSON.stringify(member)}`);
             }
@@ -3094,7 +3221,7 @@ Respond ONLY with valid JSON, no other text.`;
               const diffMin = (meetingTime.getTime() - nowMs) / (1000 * 60);
 
               if (diffMin > 0 && diffMin <= 35) {
-                const reminderMsg = `${meeting.title}${meeting.participants ? ` — Peserta: ${meeting.participants}` : ""}`;
+                const reminderMsg = `${meeting.title}${meeting.participants ? ` â€” Peserta: ${meeting.participants}` : ""}`;
                 await createNotification({
                   type: "meeting_reminder",
                   title: `Meeting dalam ${Math.round(diffMin)} menit`,
@@ -3104,7 +3231,7 @@ Respond ONLY with valid JSON, no other text.`;
                 await setSetting(`meeting_reminder_${meetingId}_${meeting.date_time}`, "1");
                 console.log(`Secretary: immediate reminder for "${meeting.title}" (${Math.round(diffMin)}min away)`);
               } else if (diffMin > 35) {
-                console.log(`Secretary: meeting "${meeting.title}" scheduled at ${meeting.date_time} WIB — proactive reminder will fire 30min before`);
+                console.log(`Secretary: meeting "${meeting.title}" scheduled at ${meeting.date_time} WIB â€” proactive reminder will fire 30min before`);
               }
             } catch (reminderErr: any) {
               console.error(`Secretary: failed to process reminder for "${meeting.title}":`, reminderErr?.message);
@@ -3153,7 +3280,7 @@ Respond ONLY with valid JSON, no other text.`;
         if (fu.text && typeof fu.text === "string") {
           await createActionItem({
             title: fu.text,
-            assignee: "DR",
+            assignee: "Kresno",
             deadline: fu.deadline_hint || null,
             priority: "medium",
             source: "follow-up dari percakapan",

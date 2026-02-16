@@ -43,9 +43,9 @@
   --chart-3: 280 65% 32%;
   --chart-4: 25 95% 35%;
   --chart-5: 340 82% 33%;
-  --font-sans: Open Sans, sans-serif;
-  --font-serif: Georgia, serif;
-  --font-mono: Menlo, monospace;
+  --font-sans: "Plus Jakarta Sans", "IBM Plex Sans", sans-serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-mono: "IBM Plex Mono", "Fira Code", monospace;
   --radius: .5rem;
   --shadow-2xs: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
   --shadow-xs: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
@@ -85,6 +85,241 @@
   /* Fallback for older browsers */
   --destructive-border: hsl(var(--destructive));
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+@keyframes krevia-float {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes krevia-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@layer components {
+  body {
+    background:
+      radial-gradient(65rem 45rem at 90% -10%, rgba(255, 140, 66, 0.12), transparent 60%),
+      radial-gradient(60rem 40rem at -10% 10%, rgba(23, 173, 255, 0.14), transparent 55%),
+      linear-gradient(180deg, #f2f7fb 0%, #f8fbff 40%, #fcfdff 100%);
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      linear-gradient(to right, rgba(15, 23, 42, 0.03) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(15, 23, 42, 0.03) 1px, transparent 1px);
+    background-size: 26px 26px;
+    mask-image: radial-gradient(circle at center, black 30%, transparent 92%);
+  }
+
+  #root {
+    position: relative;
+    z-index: 1;
+  }
+
+  .krevia-shell {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .krevia-shell::before,
+  .krevia-shell::after {
+    content: "";
+    position: absolute;
+    border-radius: 9999px;
+    pointer-events: none;
+    z-index: -1;
+    filter: blur(50px);
+    opacity: 0.4;
+    animation: krevia-float 7s ease-in-out infinite;
+  }
+
+  .krevia-shell::before {
+    width: min(46vw, 360px);
+    height: min(46vw, 360px);
+    top: 12%;
+    right: -12%;
+    background: rgba(245, 158, 11, 0.26);
+  }
+
+  .krevia-shell::after {
+    width: min(42vw, 320px);
+    height: min(42vw, 320px);
+    bottom: 14%;
+    left: -10%;
+    background: rgba(14, 165, 233, 0.24);
+    animation-delay: 1.4s;
+  }
+
+  .krevia-header {
+    border-color: rgba(15, 23, 42, 0.08);
+    background: linear-gradient(140deg, rgba(255, 255, 255, 0.84), rgba(245, 250, 255, 0.78));
+    backdrop-filter: blur(14px);
+    box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+  }
+
+  .krevia-header [data-testid="text-app-title"] {
+    font-family: "Oxanium", "Space Grotesk", sans-serif;
+    font-size: 0.95rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .krevia-empty {
+    animation: krevia-fade-up 0.45s ease both;
+  }
+
+  .krevia-empty img {
+    box-shadow: 0 12px 30px rgba(14, 165, 233, 0.18);
+  }
+
+  .krevia-suggestion {
+    border-color: rgba(15, 23, 42, 0.08);
+    background: rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(8px);
+    transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+  }
+
+  .krevia-suggestion:hover {
+    transform: translateY(-2px);
+    border-color: rgba(14, 165, 233, 0.4);
+    box-shadow: 0 8px 22px rgba(2, 132, 199, 0.15);
+  }
+
+  .krevia-assistant-bubble {
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.9), rgba(247, 251, 255, 0.82));
+    backdrop-filter: blur(9px);
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
+  }
+
+  .krevia-user-bubble > div {
+    background: linear-gradient(135deg, #0ea5e9 0%, #0f766e 100%);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: 0 12px 24px rgba(15, 118, 110, 0.24);
+  }
+
+  .krevia-inputdock {
+    border-color: rgba(15, 23, 42, 0.08);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.92));
+    backdrop-filter: blur(12px);
+  }
+
+  .krevia-textarea {
+    border-color: rgba(15, 23, 42, 0.12);
+    background: rgba(255, 255, 255, 0.9);
+    box-shadow: inset 0 1px 1px rgba(15, 23, 42, 0.05);
+  }
+
+  .krevia-textarea:focus-visible {
+    border-color: rgba(2, 132, 199, 0.55);
+    box-shadow:
+      0 0 0 3px rgba(2, 132, 199, 0.15),
+      inset 0 1px 1px rgba(15, 23, 42, 0.05);
+  }
+
+  .krevia-send {
+    background: linear-gradient(140deg, #f97316 0%, #ea580c 100%);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 10px 18px rgba(234, 88, 12, 0.3);
+    transition: transform 140ms ease, filter 140ms ease;
+  }
+
+  .krevia-send:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.02);
+  }
+
+  .krevia-send:disabled {
+    opacity: 0.55;
+    transform: none;
+    box-shadow: none;
+  }
+
+  [data-testid^="bubble-user-"],
+  [data-testid^="bubble-assistant-"],
+  [data-testid="status-typing"] {
+    animation: krevia-fade-up 0.3s ease both;
+  }
+
+  [data-testid="container-messages"] {
+    scrollbar-gutter: stable both-edges;
+  }
+}
+
+@media (max-width: 640px) {
+  .krevia-header {
+    backdrop-filter: blur(10px);
+  }
+
+  .krevia-shell::before {
+    right: -26%;
+    top: 18%;
+  }
+
+  .krevia-shell::after {
+    left: -20%;
+    bottom: 22%;
+  }
+}
+
+.dark body {
+  background:
+    radial-gradient(70rem 48rem at 90% -10%, rgba(245, 158, 11, 0.18), transparent 58%),
+    radial-gradient(66rem 46rem at -8% 8%, rgba(14, 165, 233, 0.2), transparent 54%),
+    linear-gradient(180deg, #030712 0%, #020817 45%, #020617 100%);
+}
+
+.dark body::before {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+}
+
+.dark .krevia-header {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.78), rgba(2, 6, 23, 0.72));
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.45);
+}
+
+.dark .krevia-assistant-bubble {
+  border-color: rgba(148, 163, 184, 0.22);
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.66));
+}
+
+.dark .krevia-inputdock {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.7), rgba(2, 6, 23, 0.92));
+}
+
+.dark .krevia-textarea {
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.86);
+}
+
+.dark .krevia-suggestion {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
 }
 
 .dark {

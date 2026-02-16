@@ -1,4 +1,4 @@
-import express, { type Request, Response, NextFunction } from "express";
+﻿import express, { type Request, Response, NextFunction } from "express";
 import session from "express-session";
 import pgSession from "connect-pg-simple";
 import { registerRoutes } from "./routes";
@@ -54,7 +54,7 @@ app.use(
       tableName: "sessions",
       createTableIfMissing: true,
     }),
-    secret: process.env.SESSION_SECRET || "darvis-fallback-secret",
+    secret: process.env.SESSION_SECRET || "krevia-fallback-secret",
     resave: false,
     saveUninitialized: true,
     proxy: isProduction,

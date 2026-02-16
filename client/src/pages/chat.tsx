@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+﻿import { useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -70,7 +70,7 @@ const PERSONA_CONFIG = {
     accentClass: "bg-amber-500 dark:bg-amber-400",
   },
   dr: {
-    label: "DR",
+    label: "Kresno",
     subtitle: "Digital Twin",
     icon: User,
     bgClass: "bg-emerald-500/10 dark:bg-emerald-400/10",
@@ -81,7 +81,7 @@ const PERSONA_CONFIG = {
 
 function AssistantBubble({ content, index, isOwner, onPlay, isTtsPlaying }: { content: string; index: number; isOwner: boolean; onPlay?: (text: string) => void; isTtsPlaying?: boolean }) {
   return (
-    <Card className="p-2.5 sm:p-3 max-w-full sm:max-w-[85%] md:max-w-[75%] bg-card border-card-border group" data-testid={`bubble-assistant-${index}`}>
+    <Card className="krevia-assistant-bubble p-2.5 sm:p-3 max-w-full sm:max-w-[85%] md:max-w-[75%] bg-card border-card-border group" data-testid={`bubble-assistant-${index}`}>
       <div data-testid={`text-assistant-${index}`}>
         <MarkdownContent content={content} />
       </div>
@@ -103,7 +103,7 @@ function AssistantBubble({ content, index, isOwner, onPlay, isTtsPlaying }: { co
 
 function UserBubble({ content, index, images }: { content: string; index: number; images?: string[] }) {
   return (
-    <div className="flex justify-end" data-testid={`bubble-user-${index}`}>
+    <div className="krevia-user-bubble flex justify-end" data-testid={`bubble-user-${index}`}>
       <div className="px-3 py-2 rounded-md bg-primary text-primary-foreground max-w-[90%] sm:max-w-[75%]">
         {images && images.length > 0 && (
           <div className={`flex flex-wrap gap-1.5 mb-2 ${images.length === 1 ? "" : images.length <= 4 ? "grid grid-cols-2" : "grid grid-cols-3"}`} data-testid={`images-user-${index}`}>
@@ -137,7 +137,7 @@ function TypingIndicator() {
       <Card className="p-2.5 sm:p-3 bg-card border-card-border">
         <div className="flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
-          <span className="text-xs text-muted-foreground" data-testid="text-typing-status">DARVIS sedang berpikir...</span>
+          <span className="text-xs text-muted-foreground" data-testid="text-typing-status">KREVIA sedang berpikir...</span>
         </div>
       </Card>
     </div>
@@ -1017,12 +1017,12 @@ export default function ChatPage() {
     const now = new Date();
     const dateStr = now.toLocaleDateString("id-ID", { year: "numeric", month: "long", day: "numeric" });
     const timeStr = now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-    let md = `# Percakapan DARVIS\n\n**Tanggal**: ${dateStr} ${timeStr}\n**Total pesan**: ${msgs.length}\n\n---\n\n`;
+    let md = `# Percakapan KREVIA\n\n**Tanggal**: ${dateStr} ${timeStr}\n**Total pesan**: ${msgs.length}\n\n---\n\n`;
     msgs.forEach((msg) => {
       if (msg.role === "user") {
         md += `### Kamu\n\n${msg.content}\n\n`;
       } else {
-        md += `### DARVIS\n\n${msg.content}\n\n`;
+        md += `### KREVIA\n\n${msg.content}\n\n`;
       }
       md += "---\n\n";
     });
@@ -1075,8 +1075,8 @@ export default function ChatPage() {
     const now = new Date();
     const dateStr = now.toLocaleDateString("id-ID", { year: "numeric", month: "long", day: "numeric" });
     const timeStr = now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-    const logoUrl = window.location.origin + "/darvis-logo.png";
-    let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Laporan DARVIS</title><style>
+    const logoUrl = window.location.origin + "/krevia-logo.svg";
+    let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Laporan KREVIA</title><style>
       @page { margin: 20mm 15mm 25mm 15mm; }
       body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; max-width: 700px; margin: 0 auto; padding: 0 20px; color: #1a1a1a; font-size: 13px; line-height: 1.65; }
       .report-header { display: flex; align-items: center; gap: 16px; padding: 20px 0 16px 0; border-bottom: 2px solid #1a1a1a; margin-bottom: 24px; }
@@ -1107,9 +1107,9 @@ export default function ChatPage() {
       @media print { body { padding: 0; } .report-header { padding-top: 0; } }
     </style></head><body>
     <div class="report-header">
-      <img src="${logoUrl}" alt="DARVIS" />
+      <img src="${logoUrl}" alt="KREVIA" />
       <div class="report-header-text">
-        <h1>DARVIS</h1>
+        <h1>KREVIA</h1>
         <p class="subtitle">Thinking Framework Distributor</p>
       </div>
     </div>
@@ -1118,13 +1118,13 @@ export default function ChatPage() {
       <span>${msgs.length} pesan</span>
     </div>`;
     msgs.forEach((msg) => {
-      const roleLabel = msg.role === "user" ? "Kamu" : "DARVIS";
+      const roleLabel = msg.role === "user" ? "Kamu" : "KREVIA";
       const cls = msg.role === "user" ? "user" : "assistant";
       const roleCls = msg.role === "user" ? "role-user" : "role-assistant";
       const rendered = markdownToHtml(msg.content);
       html += `<div class="msg ${cls}"><div class="role ${roleCls}">${roleLabel}</div><div class="content">${rendered}</div></div>`;
     });
-    html += `<div class="report-footer">DARVIS &mdash; Thinking Framework Distributor &mdash; &copy; ${now.getFullYear()}</div>`;
+    html += `<div class="report-footer">KREVIA &mdash; Thinking Framework Distributor &mdash; &copy; ${now.getFullYear()}</div>`;
     html += `</body></html>`;
     return html;
   }, [markdownToHtml]);
@@ -1153,7 +1153,7 @@ export default function ChatPage() {
 
     const timestamp = new Date().toISOString().slice(0, 10);
     if (format === "md") {
-      downloadFile(formatMessagesAsMD(msgs), `darvis-${scope === "last" ? "terakhir" : "lengkap"}-${timestamp}.md`, "text/markdown;charset=utf-8");
+      downloadFile(formatMessagesAsMD(msgs), `KREVIA-${scope === "last" ? "terakhir" : "lengkap"}-${timestamp}.md`, "text/markdown;charset=utf-8");
     } else {
       const html = formatMessagesAsPDFHTML(msgs);
       const printWindow = window.open("", "_blank");
@@ -1184,7 +1184,7 @@ export default function ChatPage() {
     }
 
     const currentImages = attachedImages.length > 0 ? [...attachedImages] : undefined;
-    const displayText = attachedFile ? (trimmed || "Tolong analisa isi file ini") + `\n📎 ${attachedFile.name}` : msgText;
+    const displayText = attachedFile ? (trimmed || "Tolong analisa isi file ini") + `\nðŸ“Ž ${attachedFile.name}` : msgText;
     const userMsg: ChatMessage = { role: "user", content: displayText, images: currentImages };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
@@ -1204,12 +1204,12 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="flex flex-col h-[100dvh] bg-background" data-testid="page-chat">
-      <header className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-3 border-b shrink-0 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] sm:pt-2" data-testid="header-darvis">
+    <div className="krevia-shell flex flex-col h-[100dvh] bg-background" data-testid="page-chat">
+      <header className="krevia-header flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-3 border-b shrink-0 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] sm:pt-2" data-testid="header-KREVIA">
         <div className="flex items-center gap-2" data-testid="header-brand">
-          <img src="/darvis-logo.png" alt="DARVIS" className="w-7 h-7 sm:w-8 sm:h-8 rounded-md object-cover" />
+          <img src="/krevia-logo.svg" alt="KREVIA" className="w-7 h-7 sm:w-8 sm:h-8 rounded-md object-cover" />
           <div>
-            <h1 className="text-sm font-bold tracking-tight leading-none" data-testid="text-app-title">DARVIS</h1>
+            <h1 className="text-sm font-bold tracking-tight leading-none" data-testid="text-app-title">KREVIA</h1>
             <p className="text-[10px] text-muted-foreground leading-tight mt-0.5" data-testid="text-app-version">
               {isOwner ? "Mirror Mode" : isContributor ? (sessionData?.contributorTeamMemberName ? `Hi, ${sessionData.contributorTeamMemberName}` : "Contributor Mode") : "Thinking Companion"} v2.0
             </p>
@@ -1383,7 +1383,7 @@ export default function ChatPage() {
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b sm:border-b-0 shrink-0">
             <div className="flex items-center gap-2">
               <Lightbulb className="w-4 h-4 text-primary" />
-              <h3 className="text-sm font-semibold" data-testid="text-prefs-title">Yang DARVIS Pelajari</h3>
+              <h3 className="text-sm font-semibold" data-testid="text-prefs-title">Yang KREVIA Pelajari</h3>
             </div>
             <Button variant="ghost" size="icon" onClick={() => setShowPrefs(false)} data-testid="button-close-preferences">
               <X className="w-4 h-4" />
@@ -1395,11 +1395,11 @@ export default function ChatPage() {
                 <div className="mb-4" data-testid="container-profile-enrichments">
                   <div className="flex items-center gap-2 mb-2">
                     <Fingerprint className="w-3.5 h-3.5 text-violet-500" />
-                    <h4 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Profil DR</h4>
+                    <h4 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Profil Kresno</h4>
                   </div>
                   {(!enrichmentData?.enrichments || enrichmentData.enrichments.length === 0) ? (
                     <p className="text-xs text-muted-foreground py-1" data-testid="text-enrichment-empty">
-                      Memuat profil DR...
+                      Memuat profil Kresno...
                     </p>
                   ) : (
                     Object.entries(
@@ -1433,7 +1433,7 @@ export default function ChatPage() {
                 </div>
                 {(!contributorEnrichmentData?.enrichments || contributorEnrichmentData.enrichments.length === 0) ? (
                   <p className="text-xs text-muted-foreground py-1" data-testid="text-contributor-empty">
-                    Belum ada insight dari contributor. Bagikan password contributor ke orang yang kenal DR untuk mulai mengumpulkan cerita.
+                    Belum ada insight dari contributor. Bagikan password contributor ke orang yang kenal Kresno untuk mulai mengumpulkan cerita.
                   </p>
                 ) : (
                   Object.entries(
@@ -1500,7 +1500,7 @@ export default function ChatPage() {
                       return acc;
                     }, {})
                   ).map(([target, items]) => {
-                    const label = target === "dr" ? "DR" : target.charAt(0).toUpperCase() + target.slice(1);
+                    const label = target === "dr" ? "Kresno" : target.charAt(0).toUpperCase() + target.slice(1);
                     const config = target === "dr" ? PERSONA_CONFIG.dr : target === "broto" ? PERSONA_CONFIG.broto : target === "rara" ? PERSONA_CONFIG.rara : PERSONA_CONFIG.rere;
                     return (
                       <div key={target} className="mb-2" data-testid={`feedback-group-${target}`}>
@@ -1616,17 +1616,17 @@ export default function ChatPage() {
           )}
 
           {!historyLoading && messages.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-12 sm:py-16 text-center" data-testid="empty-state">
-              <img src="/darvis-logo.png" alt="DARVIS" className="w-12 h-12 sm:w-14 sm:h-14 rounded-md object-cover mb-3 sm:mb-4" />
-              <h2 className="text-base font-semibold mb-1" data-testid="text-greeting">DARVIS</h2>
+            <div className="krevia-empty flex flex-col items-center justify-center py-12 sm:py-16 text-center" data-testid="empty-state">
+              <img src="/krevia-logo.svg" alt="KREVIA" className="w-12 h-12 sm:w-14 sm:h-14 rounded-md object-cover mb-3 sm:mb-4" />
+              <h2 className="text-base font-semibold mb-1" data-testid="text-greeting">KREVIA</h2>
               <p className="text-[13px] sm:text-sm text-muted-foreground max-w-[280px] sm:max-w-xs" data-testid="text-tagline">
                 {isOwner
                   ? "Yo, mau ngobrolin apa nih? Gw siap sparring."
                   : isContributor
                   ? sessionData?.contributorTeamMemberName
-                    ? `Halo ${sessionData.contributorTeamMemberName}! Yuk ngobrol — ceritain tentang lo dan kerjaan lo.`
-                    : "Contributor Mode. Sebutin nama lo dulu biar DARVIS kenal, atau langsung cerita tentang DR."
-                  : "Tony Stark punya JARVIS, lu punya DARVIS. Partner diskusi lu."}
+                    ? `Halo ${sessionData.contributorTeamMemberName}! Yuk ngobrol â€” ceritain tentang lo dan kerjaan lo.`
+                    : "Contributor Mode. Sebutin nama lo dulu biar KREVIA kenal, atau langsung cerita tentang Kresno."
+                  : "Tony Stark punya JARVIS, lu punya KREVIA. Partner diskusi lu."}
               </p>
               <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 justify-center mt-5 sm:mt-6 w-full max-w-sm sm:max-w-none px-4 sm:px-0">
                 {(isOwner
@@ -1643,9 +1643,9 @@ export default function ChatPage() {
                         "Yang bikin gw kesel di kerjaan...",
                       ]
                     : [
-                        "Gw mau cerita tentang DR",
-                        "DR tuh orangnya kayak gini...",
-                        "Menurut gw, DR itu...",
+                        "Gw mau cerita tentang Kresno",
+                        "Kresno tuh orangnya kayak gini...",
+                        "Menurut gw, Kresno itu...",
                       ]
                   : [
                       "Bantu gw pikirin keputusan ini",
@@ -1659,7 +1659,7 @@ export default function ChatPage() {
                       setInput(q);
                       inputRef.current?.focus();
                     }}
-                    className="px-3 py-2.5 sm:py-1.5 text-[13px] sm:text-xs rounded-md border bg-card text-foreground hover-elevate active-elevate-2 transition-colors text-left sm:text-center"
+                    className="krevia-suggestion px-3 py-2.5 sm:py-1.5 text-[13px] sm:text-xs rounded-md border bg-card text-foreground hover-elevate active-elevate-2 transition-colors text-left sm:text-center"
                     data-testid={`button-suggestion-${i}`}
                   >
                     {q}
@@ -1689,12 +1689,12 @@ export default function ChatPage() {
         </div>
       </div>
 
-      <div className={`border-t px-3 sm:px-4 py-2 sm:py-3 bg-background shrink-0 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] ${showDashboard ? "hidden" : ""}`} data-testid="container-input">
+      <div className={`krevia-inputdock border-t px-3 sm:px-4 py-2 sm:py-3 bg-background shrink-0 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] ${showDashboard ? "hidden" : ""}`} data-testid="container-input">
         {conversationMode && (
           <div className="max-w-2xl mx-auto mb-2 flex items-center gap-2 px-3 py-1.5 rounded-md bg-primary/10 dark:bg-primary/20" data-testid="status-conversation-mode">
             <Phone className="w-3.5 h-3.5 text-primary shrink-0" />
             <span className="text-xs text-primary flex-1">
-              {ttsPlaying ? "DARVIS sedang bicara..." : isStreaming ? "DARVIS sedang mikir..." : isListening ? "Mendengarkan... diam 2.5 detik untuk kirim otomatis" : "Mode Percakapan aktif"}
+              {ttsPlaying ? "KREVIA sedang bicara..." : isStreaming ? "KREVIA sedang mikir..." : isListening ? "Mendengarkan... diam 2.5 detik untuk kirim otomatis" : "Mode Percakapan aktif"}
             </span>
             {ttsPlaying && (
               <Button size="icon" variant="ghost" onClick={stopTts} className="h-6 w-6" data-testid="button-stop-tts">
@@ -1843,7 +1843,7 @@ export default function ChatPage() {
               placeholder={isListening ? "Ngomong aja..." : attachedFile ? `Tulis instruksi untuk ${attachedFile.name}...` : attachedImages.length > 0 ? `Ceritain soal ${attachedImages.length} gambar...` : "Mau ngobrolin apa nih..."}
               rows={1}
               style={{ fontSize: "16px" }}
-              className="flex-1 resize-none min-h-[42px] max-h-[120px]"
+              className="krevia-textarea flex-1 resize-none min-h-[42px] max-h-[120px]"
               onInput={(e) => {
                 const target = e.target as HTMLTextAreaElement;
                 target.style.height = "auto";
@@ -1870,6 +1870,7 @@ export default function ChatPage() {
               onClick={handleSend}
               disabled={(!input.trim() && attachedImages.length === 0 && !attachedFile) || isStreaming || fileUploading}
               size="icon"
+              className="krevia-send"
               data-testid="button-send"
             >
               {isStreaming ? (

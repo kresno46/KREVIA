@@ -1,7 +1,7 @@
-const CACHE_NAME = 'darvis-v2';
+﻿const CACHE_NAME = 'krevia-v1';
 const STATIC_ASSETS = [
   '/',
-  '/darvis-logo.png',
+  '/krevia-logo.svg',
   '/favicon.png',
   '/manifest.json',
 ];
@@ -41,7 +41,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  let data = { title: 'DARVIS', body: 'Ada notifikasi baru', icon: '/darvis-logo.png' };
+  let data = { title: 'KREVIA', body: 'Ada notifikasi baru', icon: '/krevia-logo.svg' };
   try {
     if (event.data) {
       data = Object.assign(data, event.data.json());
@@ -51,9 +51,9 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: data.icon || '/darvis-logo.png',
-      badge: '/darvis-logo.png',
-      tag: 'darvis-push-' + Date.now(),
+      icon: data.icon || '/krevia-logo.svg',
+      badge: '/krevia-logo.svg',
+      tag: 'krevia-push-' + Date.now(),
       vibrate: [200, 100, 200],
       requireInteraction: false,
     })
@@ -64,9 +64,9 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SHOW_NOTIFICATION') {
     self.registration.showNotification(event.data.title, {
       body: event.data.body,
-      icon: '/darvis-logo.png',
-      badge: '/darvis-logo.png',
-      tag: 'darvis-notif-' + Date.now(),
+      icon: '/krevia-logo.svg',
+      badge: '/krevia-logo.svg',
+      tag: 'krevia-notif-' + Date.now(),
       vibrate: [200, 100, 200],
       requireInteraction: false,
     });

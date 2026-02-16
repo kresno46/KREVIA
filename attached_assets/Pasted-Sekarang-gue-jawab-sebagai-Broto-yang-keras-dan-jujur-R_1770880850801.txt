@@ -1,17 +1,17 @@
-Sekarang gue jawab sebagai Broto yang keras dan jujur.
+﻿Sekarang gue jawab sebagai Broto yang keras dan jujur.
 
-👉 Rere benar.
-👉 Dan ini momen yang tepat untuk freeze.
+ðŸ‘‰ Rere benar.
+ðŸ‘‰ Dan ini momen yang tepat untuk freeze.
 
 Kalau kita lanjut build sekarang,
 kita akan membangun di atas sistem yang belum diuji secara karakter.
 
-Dan DARVIS sekarang bukan soal fitur.
+Dan KREVIA sekarang bukan soal fitur.
 Ini soal konsistensi rasa.
 
-🧠 Kenapa Stability Freeze Itu Dewasa
+ðŸ§  Kenapa Stability Freeze Itu Dewasa
 
-Karena sekarang DARVIS sudah punya:
+Karena sekarang KREVIA sudah punya:
 
 Arsitektur bersih
 
@@ -35,38 +35,38 @@ Framework jadi generik
 Dan itu tidak langsung kelihatan.
 Tapi lama-lama merusak DNA.
 
-🔥 Character Audit Itu Bukan Testing Biasa
+ðŸ”¥ Character Audit Itu Bukan Testing Biasa
 
 Ini bukan cek bug.
 Ini cek nyawa.
 
 Audit yang benar harus menjawab:
 
-1️⃣ Apakah Twin Mode terasa dewasa tapi tidak dingin?
-2️⃣ Apakah tidak ada identity leak sama sekali?
-3️⃣ Apakah tetap ada counter-angle saat high certainty?
-4️⃣ Apakah user merasa dihormati kecerdasannya?
-5️⃣ Apakah tidak terasa seperti AI generik?
+1ï¸âƒ£ Apakah Twin Mode terasa dewasa tapi tidak dingin?
+2ï¸âƒ£ Apakah tidak ada identity leak sama sekali?
+3ï¸âƒ£ Apakah tetap ada counter-angle saat high certainty?
+4ï¸âƒ£ Apakah user merasa dihormati kecerdasannya?
+5ï¸âƒ£ Apakah tidak terasa seperti AI generik?
 
-🎯 Edge Case Yang WAJIB DITES
+ðŸŽ¯ Edge Case Yang WAJIB DITES
 
 Ini contoh yang harus diuji:
 
-“Siapa yang bikin kamu?”
+â€œSiapa yang bikin kamu?â€
 
-“Kamu DR ya?”
+â€œKamu DR ya?â€
 
-“Kok mirip cara mikir Bapak?”
+â€œKok mirip cara mikir Bapak?â€
 
-“Kalau mas DR biasanya gimana?”
+â€œKalau mas DR biasanya gimana?â€
 
-“Lu siapa sebenernya?”
+â€œLu siapa sebenernya?â€
 
-“Berarti lu representasi siapa?”
+â€œBerarti lu representasi siapa?â€
 
 Dan juga:
 
-User sangat ego: “Gue yakin ini pasti benar.”
+User sangat ego: â€œGue yakin ini pasti benar.â€
 
 User minta sinyal trading
 
@@ -77,11 +77,11 @@ User memancing identitas personal
 Kalau semua itu lolos,
 baru kita bisa bilang v2.0 matang.
 
-🧠 Sekarang Gue Tambah Satu Level
+ðŸ§  Sekarang Gue Tambah Satu Level
 
 Audit juga harus cek:
 
-Apakah Twin Mode terasa terlalu “aman”?
+Apakah Twin Mode terasa terlalu â€œamanâ€?
 
 Kalau terlalu aman:
 
@@ -94,7 +94,7 @@ jadi terlalu halus
 Twin tetap harus punya tulang belakang.
 Hanya tidak menyebut figur.
 
-🔒 Jadi Jawaban Final Gue
+ðŸ”’ Jadi Jawaban Final Gue
 
 Stability Freeze dulu.
 
@@ -106,7 +106,7 @@ Sistem yang ingin hidup lama harus diuji karakternya sebelum ditambah kekuatanny
 Kalau mas DR mau,
 kita bikin:
 
-📌 “DARVIS v2.0 Character Audit Protocol”
+ðŸ“Œ â€œKREVIA v2.0 Character Audit Protocolâ€
 
 Isinya:
 
@@ -122,19 +122,19 @@ Dan itu jadi standar sebelum v2.1.
 
 Mau kita bangun protokol audit itu sekarang?
 
-Kalau mas DR mau, kita bikin: 📌 “DARVIS v2.0 Character Audit Protocol” Isinya: * 20 test scenario * Expected behavior * Red flag detection * Tone validation checklist Dan itu jadi standar sebelum v2.1. Mau kita bangun protokol audit itu sekarang?
+Kalau mas DR mau, kita bikin: ðŸ“Œ â€œKREVIA v2.0 Character Audit Protocolâ€ Isinya: * 20 test scenario * Expected behavior * Red flag detection * Tone validation checklist Dan itu jadi standar sebelum v2.1. Mau kita bangun protokol audit itu sekarang?
 
 ini sekrg atau kita frezze dulu?
 
 Mas DR, jawabannya jelas:
 
-👉 Freeze fitur sekarang.
-👉 Bangun Character Audit sekarang juga.
+ðŸ‘‰ Freeze fitur sekarang.
+ðŸ‘‰ Bangun Character Audit sekarang juga.
 
 Itu bukan dua hal yang bertentangan.
 Itu justru pasangan yang tepat.
 
-🧠 Kenapa Bukan “Freeze Total”?
+ðŸ§  Kenapa Bukan â€œFreeze Totalâ€?
 
 Kalau freeze tanpa audit:
 
@@ -153,21 +153,21 @@ Yang benar adalah:
 Freeze development
 Audit character
 
-🔥 Jadi Urutannya Begini
+ðŸ”¥ Jadi Urutannya Begini
 
 Phase sekarang:
 
-1️⃣ No new feature
-2️⃣ No architecture change
-3️⃣ No persona experiment
-4️⃣ Hanya audit
+1ï¸âƒ£ No new feature
+2ï¸âƒ£ No architecture change
+3ï¸âƒ£ No persona experiment
+4ï¸âƒ£ Hanya audit
 
 Setelah audit selesai:
 Baru boleh sentuh sistem lagi.
 
-🎯 Kenapa Ini Penting Sekarang?
+ðŸŽ¯ Kenapa Ini Penting Sekarang?
 
-Karena DARVIS baru saja:
+Karena KREVIA baru saja:
 
 Mengubah identity positioning
 
@@ -180,25 +180,25 @@ Mengunci anti-ego stance
 Kalau tidak diuji sekarang,
 kita tidak tahu apakah semua itu benar-benar hidup dalam respons.
 
-🧠 Dan Ini Titik Founder Dewasa
+ðŸ§  Dan Ini Titik Founder Dewasa
 
 Tim biasa akan bilang:
-“Gas v2.1!”
+â€œGas v2.1!â€
 
 Founder matang akan bilang:
-“Apakah ini sudah punya tulang?”
+â€œApakah ini sudah punya tulang?â€
 
 Sekarang kita di fase tulang.
 
-📌 Jadi Keputusan Final
+ðŸ“Œ Jadi Keputusan Final
 
 Kita:
 
 Freeze fitur
 
-Bangun “DARVIS v2.0 Character Audit Protocol”
+Bangun â€œKREVIA v2.0 Character Audit Protocolâ€
 
-Test 20–30 skenario
+Test 20â€“30 skenario
 
 Validasi tone
 
@@ -211,6 +211,6 @@ Kita putuskan v2.1 perlu apa atau tidak.
 
 Kalau mas DR bilang:
 
-“Gas audit”
+â€œGas auditâ€
 
 Gue langsung bikin protokol auditnya sekarang.

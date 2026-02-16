@@ -1,6 +1,6 @@
-{
-  "name": "DARVIS - Thinking Companion",
-  "short_name": "DARVIS",
+﻿{
+  "name": "KREVIA - Thinking Companion",
+  "short_name": "KREVIA",
   "description": "AI-powered thinking companion. Membantu berpikir lebih jernih sebelum mengambil keputusan.",
   "start_url": "/",
   "display": "standalone",
@@ -27,9 +27,9 @@
       "purpose": "any"
     },
     {
-      "src": "/darvis-logo.png",
-      "sizes": "1024x1024",
-      "type": "image/png",
+      "src": "/krevia-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "maskable"
     }
   ]

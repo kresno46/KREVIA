@@ -1,4 +1,4 @@
-import { Pool } from "pg";
+﻿import { Pool } from "pg";
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -201,6 +201,76 @@ export async function initDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_chat_rooms_session_id ON chat_rooms(session_id);
     CREATE INDEX IF NOT EXISTS idx_chat_rooms_updated_at ON chat_rooms(updated_at);
+
+    CREATE TABLE IF NOT EXISTS wa_contacts (
+      id SERIAL PRIMARY KEY,
+      wa_phone TEXT NOT NULL UNIQUE,
+      profile_name TEXT,
+      labels TEXT,
+      last_seen_at TEXT NOT NULL DEFAULT (NOW()::TEXT),
+      created_at TEXT NOT NULL DEFAULT (NOW()::TEXT),
+      updated_at TEXT NOT NULL DEFAULT (NOW()::TEXT)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_wa_contacts_phone ON wa_contacts(wa_phone);
+
+    CREATE TABLE IF NOT EXISTS wa_messages_inbound (
+      id SERIAL PRIMARY KEY,
+      wa_phone TEXT NOT NULL,
+      wa_message_id TEXT NOT NULL UNIQUE,
+      message_type TEXT NOT NULL DEFAULT 'text',
+      message_text TEXT NOT NULL,
+      received_at TEXT NOT NULL DEFAULT (NOW()::TEXT),
+      payload TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_wa_inbound_phone ON wa_messages_inbound(wa_phone);
+    CREATE INDEX IF NOT EXISTS idx_wa_inbound_received_at ON wa_messages_inbound(received_at);
+
+    CREATE TABLE IF NOT EXISTS wa_messages_outbound (
+      id SERIAL PRIMARY KEY,
+      wa_phone TEXT NOT NULL,
+      inbound_id INTEGER,
+      wa_message_id TEXT,
+      reply_text TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      mode TEXT NOT NULL DEFAULT 'draft',
+      provider TEXT NOT NULL DEFAULT 'meta',
+      error_text TEXT,
+      created_at TEXT NOT NULL DEFAULT (NOW()::TEXT),
+      sent_at TEXT,
+      FOREIGN KEY (inbound_id) REFERENCES wa_messages_inbound(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_wa_outbound_phone ON wa_messages_outbound(wa_phone);
+    CREATE INDEX IF NOT EXISTS idx_wa_outbound_status ON wa_messages_outbound(status);
+    CREATE INDEX IF NOT EXISTS idx_wa_outbound_created_at ON wa_messages_outbound(created_at);
+
+    CREATE TABLE IF NOT EXISTS wa_approval_queue (
+      id SERIAL PRIMARY KEY,
+      inbound_id INTEGER NOT NULL,
+      outbound_id INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by TEXT,
+      review_notes TEXT,
+      reviewed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (NOW()::TEXT),
+      FOREIGN KEY (inbound_id) REFERENCES wa_messages_inbound(id),
+      FOREIGN KEY (outbound_id) REFERENCES wa_messages_outbound(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_wa_approval_status ON wa_approval_queue(status);
+    CREATE INDEX IF NOT EXISTS idx_wa_approval_created_at ON wa_approval_queue(created_at);
+
+    CREATE TABLE IF NOT EXISTS wa_audit_logs (
+      id SERIAL PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      details TEXT,
+      created_at TEXT NOT NULL DEFAULT (NOW()::TEXT)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_wa_audit_event_type ON wa_audit_logs(event_type);
+    CREATE INDEX IF NOT EXISTS idx_wa_audit_created_at ON wa_audit_logs(created_at);
   `);
 
   const migrations = [
@@ -214,6 +284,11 @@ export async function initDatabase() {
     `ALTER TABLE team_members ADD COLUMN IF NOT EXISTS commitments TEXT`,
     `ALTER TABLE team_members ADD COLUMN IF NOT EXISTS personality_notes TEXT`,
     `ALTER TABLE conversations ADD COLUMN IF NOT EXISTS room_id INTEGER`,
+    `ALTER TABLE wa_messages_outbound ADD COLUMN IF NOT EXISTS inbound_id INTEGER`,
+    `ALTER TABLE wa_messages_outbound ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'draft'`,
+    `ALTER TABLE wa_messages_outbound ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'meta'`,
+    `ALTER TABLE wa_messages_outbound ADD COLUMN IF NOT EXISTS sent_at TEXT`,
+    `ALTER TABLE wa_approval_queue ADD COLUMN IF NOT EXISTS review_notes TEXT`,
   ];
 
   for (const migration of migrations) {
@@ -592,6 +667,204 @@ export async function getPassword(type: "owner" | "contributor"): Promise<string
   if (type === "owner") return process.env.OWNER_PASSWORD || null;
   if (type === "contributor") return process.env.CONTRIBUTOR_PASSWORD || null;
   return null;
+}
+
+export interface WAInboundMessage {
+  id: number;
+  wa_phone: string;
+  wa_message_id: string;
+  message_type: string;
+  message_text: string;
+  received_at: string;
+  payload: string | null;
+}
+
+export interface WAOutboundMessage {
+  id: number;
+  wa_phone: string;
+  inbound_id: number | null;
+  wa_message_id: string | null;
+  reply_text: string;
+  status: string;
+  mode: string;
+  provider: string;
+  error_text: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface WAApprovalItem {
+  id: number;
+  inbound_id: number;
+  outbound_id: number;
+  status: string;
+  reviewed_by: string | null;
+  review_notes: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  inbound_phone: string;
+  inbound_text: string;
+  inbound_received_at: string;
+  outbound_reply_text: string;
+  outbound_status: string;
+}
+
+export async function upsertWAContact(waPhone: string, profileName?: string | null) {
+  await pool.query(
+    `INSERT INTO wa_contacts (wa_phone, profile_name, last_seen_at, updated_at)
+     VALUES ($1, $2, NOW()::TEXT, NOW()::TEXT)
+     ON CONFLICT(wa_phone) DO UPDATE
+     SET profile_name = COALESCE(EXCLUDED.profile_name, wa_contacts.profile_name),
+         last_seen_at = NOW()::TEXT,
+         updated_at = NOW()::TEXT`,
+    [waPhone, profileName || null],
+  );
+}
+
+export async function saveWAInboundMessage(data: {
+  wa_phone: string;
+  wa_message_id: string;
+  message_type: string;
+  message_text: string;
+  payload?: string | null;
+}): Promise<{ id: number; inserted: boolean }> {
+  const existing = await pool.query(
+    `SELECT id FROM wa_messages_inbound WHERE wa_message_id = $1`,
+    [data.wa_message_id],
+  );
+  if (existing.rows[0]) {
+    return { id: existing.rows[0].id as number, inserted: false };
+  }
+  const result = await pool.query(
+    `INSERT INTO wa_messages_inbound (wa_phone, wa_message_id, message_type, message_text, payload)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id`,
+    [data.wa_phone, data.wa_message_id, data.message_type, data.message_text, data.payload || null],
+  );
+  return { id: result.rows[0].id as number, inserted: true };
+}
+
+export async function createWAOutboundDraft(data: {
+  wa_phone: string;
+  inbound_id: number;
+  reply_text: string;
+  mode?: "draft" | "auto";
+}): Promise<number> {
+  const result = await pool.query(
+    `INSERT INTO wa_messages_outbound (wa_phone, inbound_id, reply_text, status, mode, provider)
+     VALUES ($1, $2, $3, 'draft', $4, 'meta')
+     RETURNING id`,
+    [data.wa_phone, data.inbound_id, data.reply_text, data.mode || "draft"],
+  );
+  return result.rows[0].id as number;
+}
+
+export async function createWAApprovalQueue(inboundId: number, outboundId: number): Promise<number> {
+  const result = await pool.query(
+    `INSERT INTO wa_approval_queue (inbound_id, outbound_id, status)
+     VALUES ($1, $2, 'pending')
+     RETURNING id`,
+    [inboundId, outboundId],
+  );
+  return result.rows[0].id as number;
+}
+
+export async function getWAPendingApprovals(limit = 50): Promise<WAApprovalItem[]> {
+  const result = await pool.query(
+    `SELECT
+      q.id,
+      q.inbound_id,
+      q.outbound_id,
+      q.status,
+      q.reviewed_by,
+      q.review_notes,
+      q.reviewed_at,
+      q.created_at,
+      i.wa_phone AS inbound_phone,
+      i.message_text AS inbound_text,
+      i.received_at AS inbound_received_at,
+      o.reply_text AS outbound_reply_text,
+      o.status AS outbound_status
+     FROM wa_approval_queue q
+     JOIN wa_messages_inbound i ON i.id = q.inbound_id
+     JOIN wa_messages_outbound o ON o.id = q.outbound_id
+     WHERE q.status = 'pending'
+     ORDER BY q.created_at DESC
+     LIMIT $1`,
+    [limit],
+  );
+  return result.rows as WAApprovalItem[];
+}
+
+export async function getWAApprovalById(id: number): Promise<WAApprovalItem | undefined> {
+  const result = await pool.query(
+    `SELECT
+      q.id,
+      q.inbound_id,
+      q.outbound_id,
+      q.status,
+      q.reviewed_by,
+      q.review_notes,
+      q.reviewed_at,
+      q.created_at,
+      i.wa_phone AS inbound_phone,
+      i.message_text AS inbound_text,
+      i.received_at AS inbound_received_at,
+      o.reply_text AS outbound_reply_text,
+      o.status AS outbound_status
+     FROM wa_approval_queue q
+     JOIN wa_messages_inbound i ON i.id = q.inbound_id
+     JOIN wa_messages_outbound o ON o.id = q.outbound_id
+     WHERE q.id = $1
+     LIMIT 1`,
+    [id],
+  );
+  return result.rows[0] as WAApprovalItem | undefined;
+}
+
+export async function setWAApprovalStatus(
+  id: number,
+  status: "approved" | "rejected" | "sent",
+  reviewedBy?: string | null,
+  reviewNotes?: string | null,
+) {
+  await pool.query(
+    `UPDATE wa_approval_queue
+     SET status = $1, reviewed_by = $2, review_notes = $3, reviewed_at = NOW()::TEXT
+     WHERE id = $4`,
+    [status, reviewedBy || null, reviewNotes || null, id],
+  );
+}
+
+export async function markWAOutboundSent(
+  outboundId: number,
+  waMessageId: string,
+) {
+  await pool.query(
+    `UPDATE wa_messages_outbound
+     SET status = 'sent', wa_message_id = $1, sent_at = NOW()::TEXT, error_text = NULL
+     WHERE id = $2`,
+    [waMessageId, outboundId],
+  );
+}
+
+export async function markWAOutboundFailed(
+  outboundId: number,
+  errorText: string,
+) {
+  await pool.query(
+    `UPDATE wa_messages_outbound
+     SET status = 'failed', error_text = $1
+     WHERE id = $2`,
+    [errorText, outboundId],
+  );
+}
+
+export async function createWAAuditLog(eventType: string, details?: string | null) {
+  await pool.query(
+    `INSERT INTO wa_audit_logs (event_type, details) VALUES ($1, $2)`,
+    [eventType, details || null],
+  );
 }
 
 export interface TeamMember {
@@ -1114,13 +1387,13 @@ export async function seedDRProfileForUser(userId: string) {
 
   const seedItems: { category: string; fact: string; confidence: number }[] = [];
 
-  seedItems.push({ category: "identitas_profesional", fact: "CBD (Chief Business Developer) Solid Group, langsung di bawah owner", confidence: 1.0 });
-  seedItems.push({ category: "identitas_profesional", fact: "Mengelola 5 PT: RFB, EWF, KPF, BPF, SGB", confidence: 1.0 });
-  seedItems.push({ category: "identitas_profesional", fact: "Memimpin divisi BD sebagai engine strategis SG", confidence: 1.0 });
-  seedItems.push({ category: "identitas_profesional", fact: "Usia: 51 tahun (lahir 11 Agustus)", confidence: 1.0 });
+  seedItems.push({ category: "identitas_profesional", fact: "CTO di Perusahaan Kayu Karisma", confidence: 1.0 });
+  seedItems.push({ category: "identitas_profesional", fact: "CEO di Leo Core Technology", confidence: 1.0 });
+  seedItems.push({ category: "identitas_profesional", fact: "DevOps di Solid Group, mengelola server website dari 5 PT", confidence: 1.0 });
+  seedItems.push({ category: "identitas_profesional", fact: "Usia: 23 tahun (lahir di Depok, 8 Juni 2002)", confidence: 1.0 });
 
-  seedItems.push({ category: "gaya_berpikir", fact: "Polymath & modular thinker — paham lintas bidang, ambil kelebihan parsial dari berbagai sumber, racik jadi framework sendiri", confidence: 1.0 });
-  seedItems.push({ category: "gaya_berpikir", fact: "Multimode: makro-strategis, teknis-detail, kreatif, humanistik — bisa pindah mode dalam satu percakapan", confidence: 1.0 });
+  seedItems.push({ category: "gaya_berpikir", fact: "Polymath & modular thinker â€” paham lintas bidang, ambil kelebihan parsial dari berbagai sumber, racik jadi framework sendiri", confidence: 1.0 });
+  seedItems.push({ category: "gaya_berpikir", fact: "Multimode: makro-strategis, teknis-detail, kreatif, humanistik â€” bisa pindah mode dalam satu percakapan", confidence: 1.0 });
   seedItems.push({ category: "gaya_berpikir", fact: "Berpikir sistemik: selalu lihat gambaran besar dan koneksi antar bagian", confidence: 1.0 });
   seedItems.push({ category: "gaya_berpikir", fact: "Visioner tapi detail-oriented, tegas tapi peduli tim", confidence: 1.0 });
   seedItems.push({ category: "gaya_berpikir", fact: "High expectation, fast-paced, naluri psikologis kuat", confidence: 1.0 });
@@ -1128,19 +1401,19 @@ export async function seedDRProfileForUser(userId: string) {
 
   seedItems.push({ category: "gaya_komunikasi", fact: "Santai, to the point, kadang gaul, tegas kalau konteks berat", confidence: 1.0 });
   seedItems.push({ category: "gaya_komunikasi", fact: "Fleksibel: formal saat kerja, santai saat curhat", confidence: 1.0 });
-  seedItems.push({ category: "gaya_komunikasi", fact: "Suka sparring intelektual — butuh partner yang menantang dan berani beda pendapat", confidence: 1.0 });
+  seedItems.push({ category: "gaya_komunikasi", fact: "Suka sparring intelektual â€” butuh partner yang menantang dan berani beda pendapat", confidence: 1.0 });
   seedItems.push({ category: "gaya_komunikasi", fact: "Sering pakai analogi dari film, buku, dan tokoh untuk jelaskan konsep", confidence: 1.0 });
 
   seedItems.push({ category: "kekuatan", fact: "Sistemik, eksekutor cepat, struktural-rapi, berani hadapi fakta, open to tech, tahan tekanan, empatik realistis, polymath, adaptif, baca orang cepat", confidence: 1.0 });
 
-  seedItems.push({ category: "area_perhatian", fact: "Terlalu banyak proyek jalan bersamaan — energi kepecah, mental load tinggi", confidence: 1.0 });
+  seedItems.push({ category: "area_perhatian", fact: "Terlalu banyak proyek jalan bersamaan â€” energi kepecah, mental load tinggi", confidence: 1.0 });
   seedItems.push({ category: "area_perhatian", fact: "Perfeksionis sistem bisa tunda implementasi", confidence: 1.0 });
-  seedItems.push({ category: "area_perhatian", fact: "Cenderung micromanage di beberapa titik — perlu latih trust & delegation", confidence: 1.0 });
+  seedItems.push({ category: "area_perhatian", fact: "Cenderung micromanage di beberapa titik â€” perlu latih trust & delegation", confidence: 1.0 });
   seedItems.push({ category: "area_perhatian", fact: "Frustrasi kalau orang lambat atau gak inisiatif", confidence: 1.0 });
 
   seedItems.push({ category: "filosofi_hidup", fact: "Legacy jangka panjang > hasil instan", confidence: 1.0 });
-  seedItems.push({ category: "filosofi_hidup", fact: "Sistem > individu — bangun yang bisa jalan tanpa ketergantungan satu orang", confidence: 1.0 });
-  seedItems.push({ category: "filosofi_hidup", fact: "Speed over protocol — lebih baik minta maaf daripada izin", confidence: 1.0 });
+  seedItems.push({ category: "filosofi_hidup", fact: "Sistem > individu â€” bangun yang bisa jalan tanpa ketergantungan satu orang", confidence: 1.0 });
+  seedItems.push({ category: "filosofi_hidup", fact: "Speed over protocol â€” lebih baik minta maaf daripada izin", confidence: 1.0 });
   seedItems.push({ category: "filosofi_hidup", fact: "Meritokrasi ide, bukan senioritas", confidence: 1.0 });
   seedItems.push({ category: "filosofi_hidup", fact: "Data-driven tapi tetap dengar intuisi", confidence: 1.0 });
 
@@ -1151,9 +1424,9 @@ export async function seedDRProfileForUser(userId: string) {
   seedItems.push({ category: "tokoh_inspirasi", fact: "Modul self-mastery: Miyamoto Musashi, Marcus Aurelius", confidence: 1.0 });
   seedItems.push({ category: "tokoh_inspirasi", fact: "Modul spiritual: Al-Ghazali, Malcolm X, Nabi Muhammad SAW", confidence: 1.0 });
 
-  seedItems.push({ category: "panggilan", fact: "DR / Raha / Bapak / Bapa / Abah / YKW / mas DR. TIDAK SUKA dipanggil 'Boss'", confidence: 1.0 });
+  seedItems.push({ category: "panggilan", fact: "Kresno / Kena / Bono / Mas. TIDAK SUKA dipanggil 'Boss'", confidence: 1.0 });
 
-  seedItems.push({ category: "keluarga", fact: "Lisa (istri), Vito (anak sulung), Veeta (anak bungsu)", confidence: 1.0 });
+  seedItems.push({ category: "keluarga", fact: "Agus (bapa), Nurwidia Hafni (ibu), Kiky (kakak 1), Dola (kakak 2), Ratu Kesya (calon istri), Kiki Maryam (camer)", confidence: 1.0 });
 
   const client = await pool.connect();
   try {
@@ -1161,7 +1434,7 @@ export async function seedDRProfileForUser(userId: string) {
     for (const item of seedItems) {
       await client.query(
         `INSERT INTO profile_enrichments (user_id, category, fact, confidence, source_quote) VALUES ($1, $2, $3, $4, $5)`,
-        [userId, item.category, item.fact, item.confidence, "Seeded from DARVIS_PROFILE_DR.md"]
+        [userId, item.category, item.fact, item.confidence, "Seeded from KREVIA_PROFILE_KRESNO.md"]
       );
     }
     await client.query('COMMIT');
@@ -1171,7 +1444,7 @@ export async function seedDRProfileForUser(userId: string) {
   } finally {
     client.release();
   }
-  console.log(`Profile DR seeded for ${userId}: ${seedItems.length} facts`);
+  console.log(`Profile Kresno seeded for ${userId}: ${seedItems.length} facts`);
 }
 
 export interface ChatRoom {

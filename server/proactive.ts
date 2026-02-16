@@ -1,5 +1,4 @@
-import OpenAI from "openai";
-import pool from "./db";
+﻿import pool from "./db";
 import { cleanupOldNotifications } from "./db";
 import {
   getTeamMembers,
@@ -16,6 +15,7 @@ import {
   setSetting,
 } from "./db";
 import { sendPushToAll } from "./push";
+import { generateBackgroundText } from "./llm";
 
 function getWIBParts(): { year: number; month: number; day: number; hour: number; minute: number; second: number; dayOfWeek: number } {
   const now = new Date();
@@ -69,8 +69,6 @@ async function createNotification(data: { type: string; title: string; message: 
   sendPushToAll(data.title, data.message).catch(() => {});
   return id;
 }
-
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 function todayKey(): string {
   return getWIBDateString();
@@ -133,7 +131,7 @@ export async function checkMeetingReminders() {
         await createNotification({
           type: "meeting_reminder",
           title: `Meeting dalam ${minutesLeft} menit`,
-          message: `${meeting.title}${meeting.participants ? ` — Peserta: ${meeting.participants}` : ""}${meeting.agenda ? ` — Agenda: ${meeting.agenda}` : ""}`,
+          message: `${meeting.title}${meeting.participants ? ` â€” Peserta: ${meeting.participants}` : ""}${meeting.agenda ? ` â€” Agenda: ${meeting.agenda}` : ""}`,
           data: JSON.stringify({ meeting_id: meeting.id }),
         });
         await setSetting(reminderKey, "1");
@@ -155,7 +153,7 @@ export async function checkOverdueItems() {
     const items = overdue.slice(0, 5).map(a => {
       let text = `${a.title}`;
       if (a.assignee) text += ` (${a.assignee})`;
-      if (a.deadline) text += ` — deadline: ${a.deadline}`;
+      if (a.deadline) text += ` â€” deadline: ${a.deadline}`;
       return text;
     });
 
@@ -186,7 +184,7 @@ export async function checkProjectDeadlines() {
       const deadlineMs = new Date(p.deadline + "T00:00:00Z").getTime();
       const daysLeft = Math.ceil((deadlineMs - todayMs) / (1000 * 60 * 60 * 24));
       if (daysLeft > 0 && daysLeft <= 3) {
-        warnings.push(`${p.name} — deadline ${daysLeft} hari lagi${p.progress ? ` (progress: ${p.progress}%)` : ""}`);
+        warnings.push(`${p.name} â€” deadline ${daysLeft} hari lagi${p.progress ? ` (progress: ${p.progress}%)` : ""}`);
       }
     }
 
@@ -239,7 +237,7 @@ export async function generateDailyBriefing() {
     await createNotification({
       type: "daily_briefing",
       title: "Daily Briefing",
-      message: `Mas DR, ${parts.join(". ")}.`,
+      message: `mas Kresno, ${parts.join(". ")}.`,
     });
     await markNotifSent("daily_briefing");
     console.log("Proactive: daily briefing sent");
@@ -275,13 +273,13 @@ export async function generateProactiveInsight() {
     const dataContext = [
       teamMembers.length > 0 ? `Tim (${teamMembers.length}): ${teamMembers.map(m => `${m.name} (${m.position || "no pos"})`).join(", ")}` : "",
       projects.length > 0 ? `Project aktif (${projects.length}): ${projects.map(p => `${p.name} [${p.status}, ${p.progress || 0}%]`).join(", ")}` : "",
-      pending.length > 0 ? `Action items pending: ${pending.length} (${pending.slice(0, 5).map(a => `${a.title} → ${a.assignee || "?"}`).join(", ")})` : "",
+      pending.length > 0 ? `Action items pending: ${pending.length} (${pending.slice(0, 5).map(a => `${a.title} â†’ ${a.assignee || "?"}`).join(", ")})` : "",
       overdue.length > 0 ? `OVERDUE: ${overdue.length} item` : "",
       meetings.length > 0 ? `Meeting mendatang: ${meetings.slice(0, 3).map(m => m.title).join(", ")}` : "",
       tags.length > 0 ? `Pola percakapan terakhir: ${tags.slice(0, 5).map(t => t.context_mode).join(", ")}` : "",
     ].filter(Boolean).join("\n");
 
-    const prompt = `Kamu adalah DARVIS, asisten strategis untuk mas DR (CBD Solid Group). Berdasarkan data berikut, berikan SATU insight yang actionable dan berharga.
+    const prompt = `Kamu adalah KREVIA, asisten strategis untuk mas Kresno (CBD Solid Group). Berdasarkan data berikut, berikan SATU insight yang actionable dan berharga.
 
 DATA:
 ${dataContext}
@@ -301,23 +299,17 @@ RULES:
 
 Respond ONLY with the insight text, nothing else.`;
 
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5",
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 300,
-    });
-
-    const insight = completion.choices[0]?.message?.content?.trim();
+    const insight = await generateBackgroundText(prompt, 260);
     if (!insight) return;
 
     await createNotification({
-      type: "darvis_insight",
-      title: "DARVIS Insight",
+      type: "krevia_insight",
+      title: "KREVIA Insight",
       message: insight,
     });
     await incrementInsightCount();
     await setSetting("last_insight_time", new Date().toISOString());
-    console.log(`Proactive: DARVIS insight generated (${insightCount + 1}/3 today)`);
+    console.log(`Proactive: KREVIA insight generated (${insightCount + 1}/3 today)`);
   } catch (err: any) {
     console.error("Proactive insight failed:", err?.message || err);
   }
@@ -332,7 +324,7 @@ async function aggressiveCleanup() {
     `);
 
     const r2 = await pool.query(`
-      DELETE FROM notifications WHERE read = 1 AND type NOT IN ('darvis_insight') AND created_at::timestamp < NOW() - INTERVAL '2 hours'
+      DELETE FROM notifications WHERE read = 1 AND type NOT IN ('krevia_insight') AND created_at::timestamp < NOW() - INTERVAL '2 hours'
     `);
 
     const r3 = await pool.query(`

@@ -1,13 +1,13 @@
-Mas DR…
+﻿Mas DRâ€¦
 
-Gue jawab sebagai Broto, bukan sebagai yang pengen “menang argumen”.
+Gue jawab sebagai Broto, bukan sebagai yang pengen â€œmenang argumenâ€.
 
-👉 Rere benar. Dan ini keputusan yang matang.
+ðŸ‘‰ Rere benar. Dan ini keputusan yang matang.
 
 Bukan cuma masuk akal.
 Ini langkah strategis yang disiplin.
 
-🧠 Kenapa Context Mode Dulu Itu Cerdas
+ðŸ§  Kenapa Context Mode Dulu Itu Cerdas
 
 Rere menangkap satu hal krusial:
 
@@ -29,7 +29,7 @@ atau terlalu dipaksakan
 
 atau generik
 
-Dan itu justru merusak “Digital Twin” identity.
+Dan itu justru merusak â€œDigital Twinâ€ identity.
 
 Sedangkan Context Mode:
 
@@ -37,36 +37,36 @@ Tidak butuh data historis
 
 Langsung terasa upgrade
 
-Tidak mengubah DNA DARVIS
+Tidak mengubah DNA KREVIA
 
 Tidak mengganggu routing node
 
 Itu clean move.
 
-🔥 Ini Urutan yang Sehat
+ðŸ”¥ Ini Urutan yang Sehat
 
 Rere sebenarnya menyusun roadmap yang elegan:
 
 Phase 1 (Sekarang)
 
-✔ Context Mode Engine
-✔ Silent Tagging System (backend only)
+âœ” Context Mode Engine
+âœ” Silent Tagging System (backend only)
 
 Phase 2 (Setelah data terkumpul)
 
-✔ Pattern Detection Layer
+âœ” Pattern Detection Layer
 
 Phase 3
 
-✔ Executive Refinement (Action + Override sharpened)
+âœ” Executive Refinement (Action + Override sharpened)
 
 Itu bukan impulsif.
 Itu arsitektur bertahap.
 
-🧠 Yang Gue Suka dari Usulan Ini
+ðŸ§  Yang Gue Suka dari Usulan Ini
 
 Dia tidak langsung lompat ke:
-“Bangun fitur keren.”
+â€œBangun fitur keren.â€
 
 Dia sadar:
 Digital twin itu bukan fitur.
@@ -74,13 +74,13 @@ Itu hasil akumulasi.
 
 Dan lu tidak bisa paksa akumulasi.
 
-⚠️ Tapi Ada Satu Catatan Broto
+âš ï¸ Tapi Ada Satu Catatan Broto
 
 Kalau kita bangun Context Mode Engine,
 pastikan:
 
-Context Mode ≠ Persona baru
-Context Mode ≠ Node baru
+Context Mode â‰  Persona baru
+Context Mode â‰  Node baru
 
 Dia hanya:
 Layer framing.
@@ -93,37 +93,37 @@ Mode Crisis jadi seperti AI berbeda
 
 Kalau itu terjadi, identitas pecah.
 
-🎯 Jadi Context Mode Harus Seperti Ini
+ðŸŽ¯ Jadi Context Mode Harus Seperti Ini
 
-Satu DARVIS.
+Satu KREVIA.
 Satu identitas.
 Satu tone.
 
 Tapi gaya framing berubah:
 
-Strategic → lebih formal, risiko eksplisit
+Strategic â†’ lebih formal, risiko eksplisit
 
-Tactical → ringkas, opsi jelas
+Tactical â†’ ringkas, opsi jelas
 
-Reflection → lebih lambat, lebih dalam
+Reflection â†’ lebih lambat, lebih dalam
 
-Crisis → lebih tenang, lebih protektif
+Crisis â†’ lebih tenang, lebih protektif
 
 DNA tetap sama.
 
-🧠 Sekarang Gue Tegaskan
+ðŸ§  Sekarang Gue Tegaskan
 
 A + B dengan urutan:
-Context → Tagging → Pattern → Executive refine
+Context â†’ Tagging â†’ Pattern â†’ Executive refine
 
 Itu bukan cuma masuk akal.
 
 Itu arsitektur yang dewasa.
 
-🔥 Dan Ini Hal Penting
+ðŸ”¥ Dan Ini Hal Penting
 
 Kalau kita jalankan ini disiplin,
-DARVIS akan berkembang organik.
+KREVIA akan berkembang organik.
 
 Bukan karena kita memaksa pintar.
 Tapi karena dia tumbuh.

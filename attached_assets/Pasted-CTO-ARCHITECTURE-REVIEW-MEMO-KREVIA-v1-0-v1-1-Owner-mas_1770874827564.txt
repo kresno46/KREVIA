@@ -1,0 +1,58 @@
+﻿CTO ARCHITECTURE REVIEW MEMO â€” KREVIA v1.0 â†’ v1.1
+Owner: mas DR
+Target: Stabilitas + kontrol kompleksitas (bukan rebuild)
+Audience: Rere (Replit Agent / implementer)
+
+========================================================
+0) NON-NEGOTIABLES (NO CHANGE ZONE) â€” LOCK
+========================================================
+- Dual-persona output contract: selalu format
+  Broto: ...
+  Rara: ...
+- Modular nodes tetap: SolidGroup, BIAS, AiSG, NM, RiskGuard
+- Priority routing tetap:
+  BIAS > RISK_GUARD > AiSG > NM > SolidGroup
+  (Catatan: SolidGroup lebih ke public identity, bukan â€œdecisionâ€)
+- No trading signal policy: berlaku di semua node
+- Post-processing format enforcement: tetap ada (jangan dihapus)
+
+Goal v1.1:
+- Perkuat kontrol memory + deteksi intent + UX â€œdecision fastâ€
+- Hindari persona overload / over-personalization
+
+========================================================
+1) TOP RISKS (P0) â€” WAJIB DIBENAHI DULU
+========================================================
+
+P0.1 â€” Memory Overfitting / Context Bloat
+Problem:
+- Auto-learn + enrichment terlalu sering â†’ context membengkak
+- Model bisa jadi â€œecho chamberâ€ (terlalu menyetujui user)
+- Kualitas menurun karena prompt terlalu berat & repetitif
+
+Fix Requirements:
+- Batasi injection memory hanya 3â€“5 poin â€œhigh-signalâ€
+- Terapkan decay: preferensi lama memudar / diganti yang terbaru
+- Context budget guard: jika token tinggi, prune otomatis:
+  1) keep CORE + active nodes
+  2) keep latest summary
+  3) keep last 10 messages
+  4) drop older detail
+
+Deliverable:
+- Implement â€œmemory governorâ€ (token budget + pruning rules)
+- Summary refresh interval: tiap 20 pesan OK, tapi hasil summary harus pendek
+
+P0.2 â€” Anti Echo-Chamber Protocol
+Problem:
+- Personalization bisa membuat KREVIA terlalu â€œyes-manâ€
+
+Fix Requirements:
+- Tambah rule sistem: â€œKREVIA must present at least 1 counter-angle
+  when user shows strong certainty or high-stakes decision.â€
+- Counter-angle harus singkat dan tidak menggurui.
+- Jangan selalu align dengan preferensi tersimpan.
+
+Deliverable:
+- Heuristic trigger:
+  - user
